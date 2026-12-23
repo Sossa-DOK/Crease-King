@@ -9,9 +9,9 @@ const UI = preload("res://scripts/ui/ui_kit.gd")
 const ROWS := [
 	["BATTING", ""],
 	["Aim the shot", "aim"],
-	["Attacking shot (time it!)", "action_main"],
-	["Loft it in the air (hold)", "loft+action_main"],
-	["Defensive block", "action_alt"],
+	["Normal shot, along the ground", "shot_normal"],
+	["Lofted shot, in the air", "shot_loft"],
+	["Defensive shot", "shot_defend"],
 	["Run / call another run", "run"],
 	["Stop / send back", "send_back"],
 	["BOWLING", ""],

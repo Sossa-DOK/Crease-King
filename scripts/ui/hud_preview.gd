@@ -37,8 +37,8 @@ func _process(delta: float) -> void:
 		match s % 8:
 			0:
 				hud.show_banner("SIX!", Color(0.4, 1.0, 0.5), 1.1, "Huge hit over long on")
-				hud.set_prompts([Controls.prompt("aim", "Aim shot"), Controls.prompt("action_main", "Attack"),
-					Controls.prompt("loft", "Loft"), Controls.prompt("action_alt", "Defend")])
+				hud.set_prompts([Controls.prompt("aim", "Aim shot"), Controls.prompt("shot_normal", "Normal shot"),
+					Controls.prompt("shot_loft", "Loft"), Controls.prompt("shot_defend", "Defend")])
 			1:
 				hud.show_timing(-0.04, "clean")
 				hud.set_delivery_info("Rex Pindar - Fast", "Good length")

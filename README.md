@@ -65,8 +65,9 @@ installed). Every push to `main` runs the tests, builds it and publishes it to G
 - **TIP** boxes explain each control the first couple of times it comes up (batting,
   bowling, the meter, running, throwing). The bar along the bottom always shows the keys for what
   you can do right now, for keyboard or pad, whichever you used last.
-- Batting: press attack (J / Space / A) as the ball reaches the bat, not when it bounces. The
-  timing flash after each shot tells you if you were early or late.
+- Batting: play your shot just before the ball reaches the bat, so the two meet. The bar after each
+  shot names it and tells you if you were early or late. The yellow ring shows where the ball will
+  pitch (Easy and Normal), and the yellow line on the field radar shows where you're aiming.
 - Bowling: aim the marker, run in with J / A, then stop the meter on the white line before the
   bowler lets go.
 - Not a fan of calling runs? Turn on **Automatic running** in Settings. Bored of the CPU batting?
@@ -96,9 +97,9 @@ full list is also in the game under **Controls**.
 |---|---|---|
 | **Batting** | | |
 | Aim the shot (hold while you swing) | WASD / Arrow keys | Left stick / D-pad |
-| Attacking shot — time it! | J / Space | A |
-| Loft it in the air | Hold L / Shift + attack | Hold RT + A |
-| Defensive block | K | X |
+| Normal shot, along the ground | J / Z / Space | A |
+| Lofted shot, in the air | K / X | X |
+| Defensive shot | L / C | B |
 | Leave the ball | (don't press anything) | (don't press anything) |
 | Run / call another run | E / R | Y |
 | Stop / send your partner back | Q | B |
@@ -125,8 +126,11 @@ Notes:
 - Shot direction: you aim at a side of the screen. **Up** = straight back past the bowler, **left** = off
   side and **right** = leg side for a right-hander, **down** = glance it behind the wicket. For a
   left-hander, marked **(lh)**, left is the leg side and right is the off side; the shot compass swaps
-  its labels to match. No direction and the bat follows the line of the ball
-  and your timing (early goes to leg, late goes to the off side).
+  its labels to match. The diagonals and sides go into the gaps of the usual field. With no direction the
+  bat follows the line of the ball. Early drags it to leg, late steers it to the off side.
+- J K L suit aiming with WASD, and Z X C suit aiming with the arrow keys.
+- Timing on Normal: within 0.03 s is PERFECT and goes where you aim, 0.06 s is GOOD, and beyond 0.12 s
+  misses. Easy allows 0.14 s and Hard 0.10 s, and a defensive shot gets a quarter more.
 - Lofting is a gamble on timing and length: a well-timed loft off a full, short or wide ball goes
   for four or six, a loft off a good-length ball usually lands in the deep for a couple, and a
   mistimed one balloons up to the fielders in the ring. Well-timed drives along the ground can beat
