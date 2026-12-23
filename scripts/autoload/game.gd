@@ -4,6 +4,8 @@ extends Node
 const Teams = preload("res://scripts/core/teams.gd")
 const Innings = preload("res://scripts/core/innings.gd")
 
+signal fullscreen_changed     # web build: the browser entered or left fullscreen
+
 const SETTINGS_PATH := "user://settings.cfg"
 
 # --- Match setup (filled in by the setup / toss screens) ---
@@ -53,6 +55,7 @@ var stats_matches := 1
 var stats = null              # Stats accumulator (created when stats_mode)
 # --human-sim=bat|bowl|both: a simulated human plays for the home side in autotest.
 var human_sim := ""
+var _web_fullscreen_cb: JavaScriptObject   # kept here so the browser callback stays alive
 
 
 func _ready() -> void:
@@ -77,6 +80,8 @@ func _ready() -> void:
 		stats_mode = true
 		stats = preload("res://scripts/core/stats.gd").new()
 	load_settings()
+	if OS.has_feature("web"):
+		_watch_web_fullscreen()
 	apply_settings()
 	# Again once the other autoloads (Sfx buses, Music) exist.
 	apply_settings.call_deferred()
@@ -150,6 +155,18 @@ func save_settings() -> void:
 	for k in settings.keys():
 		cf.set_value("settings", k, settings[k])
 	cf.save(SETTINGS_PATH)
+
+
+## Browsers let the player leave fullscreen with Esc without telling the game. Keep the setting in step, or
+## the next change to any setting would jump back into fullscreen.
+func _watch_web_fullscreen() -> void:
+	# Never start in fullscreen: browsers only allow it after a click or key press.
+	settings["fullscreen"] = false
+	var document := JavaScriptBridge.get_interface("document")
+	_web_fullscreen_cb = JavaScriptBridge.create_callback(func(_args: Array) -> void:
+		settings["fullscreen"] = document.fullscreenElement != null
+		fullscreen_changed.emit())
+	document.addEventListener("fullscreenchange", _web_fullscreen_cb)
 
 
 func apply_settings() -> void:

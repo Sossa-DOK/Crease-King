@@ -5,8 +5,10 @@ It has the chunky 640x360 look and simple feel of a mid-90s PC sports game, with
 controls (keyboard or gamepad, on-screen prompts, a timing flash, a field radar).
 
 Everything is made in code: the 3D ground, stands, crowd and low-poly cricketers are built from
-simple meshes, and every sound effect and music track is synthesised at startup. There are no
+simple meshes, and every sound effect and music track is synthesised in code. There are no
 image, model or audio files to import.
+
+**Play in your browser:** <https://sossa-dok.github.io/Crease-King/> (needs a keyboard or gamepad).
 
 All club teams and all player names are invented. The World Cup uses real country names, but
 every player in it is fictional and isn't meant to depict a real cricketer.
@@ -43,6 +45,19 @@ To run it from a terminal instead:
 ```
 godot --path /path/to/cricket-game
 ```
+
+### Browser version
+
+`tools/build_web.sh` builds it into `build/web/` (Godot 4.8 or newer, with that version's web export templates
+installed). Every push to `main` runs the tests, builds it and publishes it to GitHub Pages
+(`.github/workflows/web.yml`).
+
+- It's exported without threads, because GitHub Pages can't send the headers that threads need. Making the audio
+  at startup would then freeze the page for several seconds, so the build makes it first
+  (`tools/bake_audio.tscn` saves it to `baked/`, which isn't kept in git) and the web version loads that.
+- Settings and the World Cup save are kept in the browser's own storage. Clearing the site's data, or using a
+  private window, loses them.
+- It always starts in a window: browsers only allow fullscreen after a key press or click.
 
 ### First match tips
 
@@ -269,6 +284,7 @@ like a first run), `--keep-logs`. To test another Godot version:
 |---|---|---|
 | Whole suite | `tools/run_all_tests.sh` | `RESULT: PASS` |
 | Compile every script (scripts/ and tools/), load every scene, audio checks | `godot --headless --path . res://tools/load_all.tscn` | `load_all done, failures: 0` |
+| Browser build | `tools/build_web.sh` | `Web build ready in build/web` |
 | Quick import check | `tools/check.sh` | no output |
 | Full CPU v CPU match (~1 s) | `godot --headless --fixed-fps 30 --path . -- --autotest --overs=5` | `AUTOTEST RESULT: ...` |
 | Same, as a World Cup fixture | add `--wc` to the line above | `WC AUTOTEST: ...` then `AUTOTEST RESULT: ...` |
@@ -335,8 +351,7 @@ always takes a folder. If you run one of these scenes from the editor by mistake
 - Some of the dev tools exit straight away and can print "ObjectDB instances leaked at exit"
   warnings in the console. They're harmless; the game itself (Quit button or closing the window)
   shuts its audio down first and exits cleanly.
-- Tested on desktop only (run from the editor / command line on Linux, with the Compatibility renderer).
-  Exporting to the web or to mobile hasn't been tried: the audio is synthesised on worker threads,
-  which a no-threads web export may handle differently.
+- The desktop version has been run on Linux only and the browser version in Chromium only. There are no touch
+  controls, so on a phone or tablet you can't play without a keyboard or gamepad attached.
 - Rendering is deliberately simple (Compatibility renderer, low-poly meshes). Software rendering
   (for example in a VM) works but is slow.

@@ -57,6 +57,7 @@ func _ready() -> void:
 	back.focus_entered.connect(func(): help_lbl.text = "Settings are saved automatically.")
 	v.add_child(back)
 	_refresh()
+	Game.fullscreen_changed.connect(_refresh)
 	UI.defer_focus(buttons[0])
 
 

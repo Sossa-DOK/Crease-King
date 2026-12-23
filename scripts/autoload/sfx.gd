@@ -12,10 +12,16 @@ extends Node
 ## Short impact/UI sounds are built on the main thread at startup (~40 ms). Crowd sounds, the
 ## crowd loops, whistle and bell are built on a worker thread (~1 s) so startup stays fast; until
 ## they are ready, play() of those names is silently skipped and crowd() starts once the bed exists.
+## The web build loads the same sounds ready-made instead (see _load_baked()).
 
 const RATE := 32000          # impacts and UI blips
 const CROWD_RATE := 22050    # crowd textures (band-limited anyway)
 const VOICES := 12
+const BAKED_DIR := "res://baked/sfx/"   # made by tools/bake_audio.gd for the web build
+const IMPACT_SET := ["bat", "edge", "block", "stumps", "bounce", "bounce_grass", "catch", "throw", "whoosh",
+		"blip", "select", "back"]
+const CROWD_SET := ["crowd_bed", "crowd_roar", "cheer", "appeal", "whistle", "six", "wicket", "groan", "ooh",
+		"applause", "bell"]
 
 ## Sounds that react to the crowd automatically when played.
 const AUTO_EXCITE := {"cheer": 0.65, "six": 1.0, "wicket": 0.9, "appeal": 0.55, "applause": 0.45, "ooh": 0.3, "bat": 0.12}
@@ -47,18 +53,9 @@ func _ready() -> void:
 	_jit.seed = 4242
 	_setup_buses()
 	var t0 := Time.get_ticks_usec()
-	_streams["bat"] = _wav(_gen_bat(), RATE, 0.95)
-	_streams["edge"] = _wav(_gen_edge(), RATE, 0.85)
-	_streams["block"] = _wav(_gen_block(), RATE, 0.8)
-	_streams["stumps"] = _wav(_gen_stumps(), RATE, 0.95)
-	_streams["bounce"] = _wav(_gen_bounce(), RATE, 0.8)
-	_streams["bounce_grass"] = _wav(_gen_bounce_grass(), RATE, 0.6)
-	_streams["catch"] = _wav(_gen_catch(), RATE, 0.85)
-	_streams["throw"] = _wav(_gen_whoosh(0.32, 380.0, 1900.0, 11), RATE, 0.7)
-	_streams["whoosh"] = _wav(_gen_whoosh(0.22, 600.0, 2600.0, 12), RATE, 0.6)
-	_streams["blip"] = _wav(_gen_notes([[1568.0, 0.0, 0.045]], 0.25, 70.0), RATE, 0.45)
-	_streams["select"] = _wav(_gen_notes([[1318.5, 0.0, 0.055], [1975.5, 0.055, 0.11]], 0.5, 22.0), RATE, 0.45)
-	_streams["back"] = _wav(_gen_notes([[987.8, 0.0, 0.05], [659.3, 0.05, 0.1]], 0.5, 26.0), RATE, 0.42)
+	var baked := _load_baked()
+	if not baked:
+		_build_impacts()
 	startup_ms = (Time.get_ticks_usec() - t0) / 1000.0
 	for i in VOICES:
 		var p := AudioStreamPlayer.new()
@@ -73,7 +70,34 @@ func _ready() -> void:
 	_crowd_hi = AudioStreamPlayer.new()
 	_crowd_hi.bus = "SFX"
 	add_child(_crowd_hi)
-	_task_id = WorkerThreadPool.add_task(_build_crowd_set, false, "Sfx crowd synthesis")
+	if not baked:
+		_task_id = WorkerThreadPool.add_task(_build_crowd_set, false, "Sfx crowd synthesis")
+
+
+## Impacts and UI blips: short enough to build on the main thread.
+func _build_impacts() -> void:
+	_streams["bat"] = _wav(_gen_bat(), RATE, 0.95)
+	_streams["edge"] = _wav(_gen_edge(), RATE, 0.85)
+	_streams["block"] = _wav(_gen_block(), RATE, 0.8)
+	_streams["stumps"] = _wav(_gen_stumps(), RATE, 0.95)
+	_streams["bounce"] = _wav(_gen_bounce(), RATE, 0.8)
+	_streams["bounce_grass"] = _wav(_gen_bounce_grass(), RATE, 0.6)
+	_streams["catch"] = _wav(_gen_catch(), RATE, 0.85)
+	_streams["throw"] = _wav(_gen_whoosh(0.32, 380.0, 1900.0, 11), RATE, 0.7)
+	_streams["whoosh"] = _wav(_gen_whoosh(0.22, 600.0, 2600.0, 12), RATE, 0.6)
+	_streams["blip"] = _wav(_gen_notes([[1568.0, 0.0, 0.045]], 0.25, 70.0), RATE, 0.45)
+	_streams["select"] = _wav(_gen_notes([[1318.5, 0.0, 0.055], [1975.5, 0.055, 0.11]], 0.5, 22.0), RATE, 0.45)
+	_streams["back"] = _wav(_gen_notes([[987.8, 0.0, 0.05], [659.3, 0.05, 0.1]], 0.5, 26.0), RATE, 0.42)
+
+
+## Web build only: use the sounds saved by tools/bake_audio.gd, because without worker threads the crowd
+## set would freeze the page while it's built. Returns false (synthesise as usual) if there are none.
+func _load_baked() -> bool:
+	if not OS.has_feature("web") or not ResourceLoader.exists(BAKED_DIR + CROWD_SET[0] + ".res"):
+		return false
+	for key: String in IMPACT_SET + CROWD_SET:
+		_streams[key] = load(BAKED_DIR + key + ".res")
+	return true
 
 
 func _exit_tree() -> void:
@@ -132,6 +156,11 @@ func play(name: String, volume_db: float = 0.0, pitch: float = 1.0) -> void:
 
 func has_sound(name: String) -> bool:
 	return _streams.has(name)
+
+
+## True once the crowd set (built on a worker thread) is ready.
+func crowd_ready() -> bool:
+	return CROWD_SET.all(has_sound)
 
 
 func crowd(on: bool, volume_db: float = -20.0) -> void:
@@ -506,8 +535,7 @@ const V_EH := Vector3(580.0, 1700.0, 2400.0)
 func _build_crowd_set() -> void:
 	var t0 := Time.get_ticks_usec()
 	var out := {}
-	var jobs := ["crowd_bed", "crowd_roar", "cheer", "appeal", "whistle", "six", "wicket", "groan", "ooh", "applause", "bell"]
-	for name: String in jobs:
+	for name: String in CROWD_SET:
 		if _abort:
 			return
 		var buf: PackedFloat32Array

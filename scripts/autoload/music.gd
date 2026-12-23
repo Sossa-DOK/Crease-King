@@ -13,10 +13,13 @@ extends Node
 ## pre-rendered at startup, then the jingles), so the main thread never stalls. A play()
 ## that arrives before its render is finished simply starts when the render lands.
 ##
+## The web build has no worker threads, so it loads the same pieces ready-made (tools/bake_audio.gd).
+##
 ## auto_scene (default on): title on the main menu / setup / World Cup screens, silence in the match,
 ## and a win / lose / tie sting on the result screen. Explicit play()/stop() calls still work.
 
 const RATE := 22050
+const BAKED_DIR := "res://baked/music/"   # made by tools/bake_audio.gd for the web build
 
 var auto_scene := true
 var render_ms := {}          # name -> worker render time (ms), for diagnostics
@@ -119,6 +122,11 @@ func is_playing(name: String = "") -> bool:
 	return name == "" or name == _current
 
 
+## True once all these pieces are ready to play.
+func has_rendered(names: Array) -> bool:
+	return _cache.has_all(names)
+
+
 # ------------------------------------------------------------------ runtime
 
 func _start(name: String, fade_in: float) -> void:
@@ -157,7 +165,7 @@ func _process(delta: float) -> void:
 		_task_name = ""
 	if _task_id < 0 and not _queue.is_empty():
 		var nm: String = _queue.pop_front()
-		if _cache.has(nm):
+		if _cache.has(nm) or _load_baked(nm):
 			pass
 		else:
 			_task_name = nm
@@ -186,10 +194,24 @@ func _collect(name: String) -> void:
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		s.loop_begin = r["loop_begin"]
 		s.loop_end = r["loop_end"]
-	_cache[name] = s
 	render_ms[name] = r["ms"]
+	_add_piece(name, s)
+
+
+## Stores a finished piece, and starts it if play() already asked for it.
+func _add_piece(name: String, s: AudioStreamWAV) -> void:
+	_cache[name] = s
 	if _want == name and _current != name:
-		_start(name, 0.4 if r["loop"] else 0.02)
+		_start(name, 0.4 if s.loop_mode != AudioStreamWAV.LOOP_DISABLED else 0.02)
+
+
+## Web build only: a piece saved by tools/bake_audio.gd. False = render it as usual.
+func _load_baked(name: String) -> bool:
+	var path := BAKED_DIR + name + ".res"
+	if not OS.has_feature("web") or not ResourceLoader.exists(path):
+		return false
+	_add_piece(name, load(path))
+	return true
 
 
 func _check_scene() -> void:

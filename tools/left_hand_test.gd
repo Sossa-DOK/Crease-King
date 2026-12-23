@@ -119,7 +119,10 @@ func _check_match() -> void:
 			m.shot_input = {}
 			m.no_ball = false
 			m.path = {"at_stumps": Vector3(w[0] * hand, 0.5, -BP.STUMPS_Z)}
+			var strike := [inn.striker, inn.non_striker]
 			m._keeper_takes()
+			inn.striker = strike[0]   # these balls can complete an over, which swaps the strike
+			inn.non_striker = strike[1]
 			_ok("wide at %.2f (left %s)" % [w[0], left], m.outcome.get("wide", false) == w[1])
 			m._reset_for_ball()
 		# Pitched outside leg: hits the pad and would hit the stumps, but can't be lbw.
