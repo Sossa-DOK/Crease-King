@@ -48,6 +48,11 @@ var _swing_ft_angle := 0.0      # direction the ball went (follow-through)
 var _swing_loft := false
 var _swing_tc := 0.13           # swing time at which the bat meets the ball
 var _swing_hit_known := false
+var _swing_fresh := false       # started this frame: its clock runs from the next one, in step with match.gd
+var _swing_ball = null          # Vector3 the blade should meet the ball at (figure frame), null = swing at air
+var _step := Vector3.ZERO       # how far the batter has moved to get to the ball (figure frame)
+var _step_goal := Vector3.ZERO
+var _step_rate := 1.0
 var _swing_from := Vector3(-0.12, -0.97, -0.2)
 var _cur_bat_dir := Vector3(-0.12, -0.97, -0.2)   # bat grip->toe, figure frame
 var _t := 0.0
@@ -84,6 +89,8 @@ const ANKLE := 0.38        # knee -> ankle
 const FOOT_H := 0.07       # ankle -> sole
 const FORE_SLEEVE := 0.31  # umpires: sleeve to the elbow and beyond
 const BAT_RIG_POS := Vector3(0, 0.36, 0.3)
+const BLADE_MID := 0.85    # bat rig origin -> middle of the blade
+const STANCE_BALL_X := 0.4 # a straight ball passes this far to the off side of the body
 const GRIP_R := 0.30       # bat rig origin -> hands
 
 var trousers_override := Color(0, 0, 0, 0)   # alpha 0 = derive from the shirt
@@ -388,7 +395,10 @@ func look_toward(p: Vector3) -> void:
 ## backlift and times the downswing so the bat arrives at that moment, then
 ## follows through towards the direction the ball actually went (see
 ## shot_result(), which match.gd calls when the shot is resolved).
-func play_swing(kind: String = "attack", angle: float = NAN, loft: bool = false, t_to_contact: float = -1.0) -> void:
+## `ball_at`: where the ball will be then (world); the batter moves so the middle of the bat meets it there.
+func play_swing(kind: String = "attack", angle: float = NAN, loft: bool = false, t_to_contact: float = -1.0,
+		ball_at = null) -> void:
+	_swing_ball = _to_fig(ball_at) if ball_at is Vector3 else null
 	_swing_t = 0.0
 	_swing_kind = kind
 	_swing_from = _cur_bat_dir
@@ -400,7 +410,31 @@ func play_swing(kind: String = "attack", angle: float = NAN, loft: bool = false,
 	if is_nan(_swing_angle):
 		_swing_angle = 0.0
 	_swing_ft_angle = _swing_angle
-	_swing_tc = clampf(t_to_contact, 0.07, 0.7)
+	_swing_tc = clampf(t_to_contact, 0.02, 0.7)
+	_swing_fresh = true
+
+
+## The player changed the direction or loft while the bat was already coming down.
+func steer_swing(angle: float, loft: bool) -> void:
+	_swing_loft = loft
+	_swing_angle = 0.0 if is_nan(angle) else angle * _hand()
+	_swing_ft_angle = _swing_angle
+
+
+## Before the shot: the batter shuffles across towards the line of the ball. ball_at: world, secs: time to do it.
+func line_up(ball_at: Vector3, secs: float) -> void:
+	var x := clampf((_to_fig(ball_at).x + STANCE_BALL_X) * 0.7, -0.45, 0.3)
+	_step_to(Vector3(x, 0.0, 0.0), secs)
+
+
+func _step_to(goal: Vector3, secs: float) -> void:
+	_step_goal = goal
+	_step_rate = _step.distance_to(goal) / maxf(secs, 0.02)
+
+
+func _to_fig(p: Vector3) -> Vector3:
+	var l := to_local(p)
+	return Vector3(l.x * _hand(), l.y, l.z)
 
 
 ## The direction the ball actually left the bat (degrees, as play_swing) and
@@ -416,6 +450,11 @@ func shot_result(angle: float, lofted: bool = false) -> void:
 ## Batter lifts the bat while the ball is on its way (call at release).
 func backlift(on: bool = true) -> void:
 	_backlift = 1.0 if on else 0.0
+	if on and _swing_t >= 0.0:
+		_swing_t = -1.0        # the bowler has let go: drop any practice swing and get ready
+	if not on:
+		_step = Vector3.ZERO
+		_step_goal = Vector3.ZERO
 
 
 ## Bowler's leap into the delivery stride (call ~0.35 s before release).
@@ -849,7 +888,9 @@ func _animate(delta: float) -> void:
 			# small trigger movement: weight onto the back foot as the bat goes up
 			body_shift.z = -0.06 * _ease(_backlift_s)
 	if _swing_t >= 0.0:
-		_swing_t += delta
+		if not _swing_fresh:
+			_swing_t += delta
+		_swing_fresh = false
 		var t := _swing_t
 		if _swing_kind == "bowl":
 			# Arm over the top (release at t=0), follow through across the body.
@@ -878,6 +919,17 @@ func _animate(delta: float) -> void:
 			var d_mid := _bat_key(cls, "mid", _swing_angle)
 			var d_imp := _bat_key(cls, "imp", _swing_angle)
 			var d_ft := _bat_key(fcls, "ft", _swing_ft_angle)
+			if _swing_ball is Vector3 and not leave:
+				# Bend the impact position to the height of the ball, and step so the blade's middle is on it.
+				var b: Vector3 = _swing_ball
+				var piv := mirror.to_local(bat_rig.global_position) - _step
+				var dy := clampf((b.y - piv.y) / BLADE_MID, -0.97, 0.35)
+				var flat := Vector2(d_imp.x, d_imp.z)
+				flat = (flat.normalized() if flat.length() > 0.01 else Vector2(0, 1)) * sqrt(1.0 - dy * dy)
+				d_imp = Vector3(flat.x, dy, flat.y)
+				if u < 0.0:
+					var hit := piv + d_imp * BLADE_MID
+					_step_to(Vector3(clampf(b.x - hit.x, -0.8, 0.6), 0, clampf(b.z - hit.z, -0.8, 0.8)), -u)
 			var t_down := 0.12 if defend else 0.13
 			var td := minf(t_down, _swing_tc)
 			var hold_end := 0.5 if defend else 0.42
@@ -982,6 +1034,8 @@ func _animate(delta: float) -> void:
 			body_yaw = lerpf(body_yaw, yaw_t, openk)
 			if fcls == "leg":
 				twist = lerpf(twist, 0.35, openk)
+			if u > hold_end:
+				_step_to(Vector3.ZERO, 0.3)
 			if u > hold_end + 0.38:
 				_swing_t = -1.0
 			_backlift = 0.0
@@ -1202,6 +1256,12 @@ func _animate(delta: float) -> void:
 	if _dive_t >= 0.0:
 		ground_y = lerpf(ground_y, 0.0, clampf(absf(body_roll.x) + absf(body_roll.z), 0.0, 1.0))
 	body.position = Vector3(body_shift.x, ground_y + lift, body_shift.z)
+	if role == Role.BATTER:
+		if r > 0.05 and _swing_t < 0.0:
+			_step_goal = Vector3.ZERO       # off for a run
+			_step_rate = 2.0
+		_step = _step.move_toward(_step_goal, _step_rate * delta)
+		body.position += _step
 
 
 ## Batting stance only for the batter at the striker's end facing the bowler

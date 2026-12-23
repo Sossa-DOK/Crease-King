@@ -25,17 +25,18 @@ static func _k(a: String) -> String:
 static func pages() -> Array:
 	return [
 		["BATTING: TIMING", "bat", [
-			"Watch the bowler's hand and the ball's bounce. Press %s ATTACK as the ball reaches the bat - not when it bounces." % _k("action_main"),
-			"A timing bar pops up after every shot: PERFECT, GOOD, EARLY, LATE - or a miss if you were way out.",
+			"Watch the bowler's hand and the ball's bounce. Swing just before the ball reaches you, so the bat and ball meet.",
+			"%s NORMAL shot along the ground.  %s LOFTED shot over the field.  %s DEFENSIVE shot: safest, hardly any runs." % [_k("shot_normal"), _k("shot_loft"), _k("shot_defend")],
+			"The timing bar shows each verdict: PERFECT goes where you aim it, EARLY or LATE is weaker, further out misses.",
 			"Early timing drags the ball round to the leg side. Late timing steers it to the off side.",
 			"Edges fly off to the slips and the keeper - and can be caught!",
 		]],
 		["BATTING: SHOT DIRECTION", "dirs", [
 			"Hold %s while you swing to pick a direction:" % _k("aim"),
 			"UP = straight back past the bowler.  LEFT / RIGHT = that side of the screen: off / leg for a right-hander, the other way round for a left-hander (lh).  DOWN = glance it behind the wicket.",
-			"No direction? The bat goes with the line of the ball and your timing.",
-			"%s while you swing to LOFT it. Middle a full, short or wide ball and it can go for four or six; loft a good-length ball and it drops in the deep, mistime it and it balloons up for a catch." % _k("loft"),
-			"%s plays a DEFENSIVE block: safest shot, hardly any runs." % _k("action_alt"),
+			"The yellow line on the field radar shows your aim. Look for a gap. With no direction held, the bat follows the line of the ball.",
+			"Pick a shot that suits the ball: dragging a wide one to leg, or driving a bouncer, costs you power.",
+			"%s LOFTS it. Middle a full, short or wide ball and it can go for four or six; loft a good-length ball and it drops in the deep, mistime it and it balloons up for a catch." % _k("shot_loft"),
 		]],
 		["RUNNING BETWEEN THE WICKETS", "run", [
 			"After the shot, press %s to RUN. Press it again at the far end to try another. You can call YES! early, any time after the bowler lets go: the batters set off as soon as you hit it (%s cancels the call; it's dropped if you leave or miss)." % [_k("run"), _k("send_back")],

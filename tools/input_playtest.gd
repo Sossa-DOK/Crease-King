@@ -364,13 +364,11 @@ class Driver extends Node:
 		if plan["kind"] == "leave":
 			plan["done"] = true
 			return
-		var press_at: float = m.path["t_contact"] + plan["delta"]
+		var press_at: float = m.path["t_contact"] - m.SWING_T + plan["delta"]
 		if m.t_del >= press_at - 0.2 and not plan.has("aiming"):
 			plan["aiming"] = true
 			if plan["aim"] != 0:
 				hold(plan["aim"], 12)
-			if plan["loft"]:
-				hold(KEY_L, 12)
 			if plan["kind"] == "attack" and rng.randf() < 0.12 and not Game.settings["auto_run"]:
 				tap(KEY_E)          # call the run early: match.gd queues it until the shot is played
 				plan["early_call"] = m.t_del
@@ -380,7 +378,7 @@ class Driver extends Node:
 		# order), so press two frames early to land on the planned moment.
 		if m.t_del >= press_at - 2.5 / 30.0:
 			plan["done"] = true
-			tap(KEY_J if plan["kind"] == "attack" else KEY_K)
+			tap(KEY_L if plan["kind"] == "defend" else (KEY_K if plan["loft"] else KEY_J))
 			if plan["kind"] == "attack" and rng.randf() < 0.2 and not Game.settings["auto_run"]:
 				tap(KEY_E)          # call the run with the shot (buffered by match.gd until contact)
 				plan["ran"] = true
