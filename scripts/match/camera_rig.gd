@@ -18,19 +18,13 @@ var _cut := false
 var _side := 1.0  # which side the follow camera swings round on for straight hits
 var _mode := ""   # last framing used: "bowler", "follow", "wide", "close"
 
-# Delivery view: a long-lens camera well behind the bowler's end (TV style).
-# The long lens flattens perspective, so the striker reads clearly (~65 px
-# tall at 640x360, head ~y110, feet ~y178: below the HUD's banner/tip strip
-# at the top centre) while the near-end figures (non-striker, umpire, bowler
-# at the crease) are only ~1.5x that size instead of 2-3x. The pitch runs up
-# the middle of the frame from the bowler's stumps (~y330) to the striker; the
-# bowler enters from the bottom halfway through the run-up and lets go just
-# below the batter's feet, so the ball is followed all the way to the bat.
-# (Pass 2: was (-0.25, 5.9, 22) / (0.15, 0.6, -5.5) / 20 deg: the
-# non-striker drew the eye at 2x the striker's size and the near end was cut off.)
-const BOWL_POS := Vector3(-0.3, 7.0, 42.0)
-const BOWL_LOOK := Vector3(0.1, 0.6, -4.0)
-const BOWL_FOV := 10.8
+# Delivery view: a TV-style camera behind and above the bowler's end. High and close enough that the
+# pitch reads as 20 m long (the keeper stands clearly back from the stumps, and the ball's length is
+# easy to judge), far enough back that the near figures are only ~1.8x the striker's size. The bowler
+# runs in from the bottom of the frame and lets go below the striker, so the ball is in view all the way.
+const BOWL_POS := Vector3(-0.3, 7.5, 34.0)
+const BOWL_LOOK := Vector3(0.1, 0.4, -2.5)
+const BOWL_FOV := 13.8
 
 
 func _init() -> void:
@@ -98,8 +92,8 @@ func follow(delta: float, target: Vector3, focus: Vector3 = Vector3.INF) -> void
 		look.x *= 58.0 / rho
 		look.z *= 58.0 / rho
 		rho = 58.0
-	var h := 7.5 + rho * 0.11 + spread * 0.22 + bh * 0.2
-	var back := 18.0 + rho * 0.1 + spread * 0.35 + bh * 0.35
+	var h := 6.2 + rho * 0.11 + spread * 0.22 + bh * 0.2
+	var back := 14.5 + rho * 0.1 + spread * 0.35 + bh * 0.35
 	# Sit on the bowler's-end side, swung a little toward the ball's side...
 	var dir := Vector3(clampf(look.x / 60.0, -1.0, 1.0) * 0.4, 0, 1.0).normalized()
 	# ...but once the ball is out in the deep, come round to the field side of
@@ -123,7 +117,7 @@ func follow(delta: float, target: Vector3, focus: Vector3 = Vector3.INF) -> void
 	if pr > 57.0:   # never inside the stands
 		p.x *= 57.0 / pr
 		p.z *= 57.0 / pr
-	var fov := clampf(42.0 + spread * 0.2, 42.0, 54.0)
+	var fov := clampf(38.0 + spread * 0.3, 38.0, 52.0)
 	_to(p, look, fov, delta, 3.2)
 
 
