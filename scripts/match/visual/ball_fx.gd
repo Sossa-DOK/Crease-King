@@ -1,7 +1,7 @@
 extends Node3D
 ## Ball readability helper: a fading camera-facing trail behind the ball, a dark
-## outline shell, and gentle up-scaling with camera distance so the ball stays
-## a few pixels wide at 640x360. Purely visual; it only reads ball.position.
+## outline shell, and a minimum size on screen so the ball stays a few pixels
+## wide at 640x360 without looking as big as a head. Purely visual; it only reads ball.position.
 ##
 ## Hook (match.gd, end of _make_ball()):
 ##   var fx := BallFx.new(); fx.ball = ball_mesh; add_child(fx)
@@ -9,7 +9,9 @@ extends Node3D
 
 var ball: Node3D
 var max_points := 14
-var width := 0.085
+const MESH_R := 0.08      # radius of the ball mesh at scale 1
+const MIN_R := 0.045      # smallest drawn radius in metres (a real ball is 0.036)
+const MIN_PX := 2.0       # ... and on screen, in 640x360 pixels
 var max_len := 4.5
 var color := Color(1.0, 0.86, 0.35)
 
@@ -124,10 +126,12 @@ func _process(_delta: float) -> void:
 	_detect_bounce(p, _delta)
 	var cam := get_viewport().get_camera_3d()
 	# distance-based scaling for readability
+	var rad := MIN_R
 	if cam != null:
 		var d := cam.global_position.distance_to(p)
-		var s := clampf(d / 22.0, 1.0, 3.2)
-		ball.scale = Vector3.ONE * s
+		var px_per_m := 180.0 / maxf(0.1, d * tan(deg_to_rad(cam.fov) * 0.5))
+		rad = maxf(MIN_R, MIN_PX / px_per_m)
+		ball.scale = Vector3.ONE * (rad / MESH_R)
 	if _last != Vector3.INF and _last.distance_to(p) > 6.0:
 		clear()   # teleported (new delivery) – don't draw a streak across the ground
 	_last = p
@@ -149,7 +153,6 @@ func _process(_delta: float) -> void:
 		return
 	var n := _pts.size()
 	var cpos := cam.global_position
-	var w_scale := clampf(cpos.distance_to(p) / 22.0, 1.0, 3.0)
 	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, _mi.material_override)
 	for i in n:
 		var a := _pts[i]
@@ -158,7 +161,7 @@ func _process(_delta: float) -> void:
 			dir = Vector3.FORWARD
 		var side := dir.cross(cpos - a).normalized()
 		var f := float(i) / float(n - 1)
-		var w := width * w_scale * (0.3 + 0.7 * f)
+		var w := rad * 0.95 * (0.3 + 0.7 * f)
 		var c := color
 		c.a = 0.1 + 0.6 * f
 		_im.surface_set_color(c)

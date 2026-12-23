@@ -327,7 +327,9 @@ DISPLAY=:55 godot --path . --rendering-driver opengl3 --audio-driver Dummy -- \
   World Cup view, overlay and HUD state.
 - `res://scripts/match/visual/phase_shots.tscn -- --out=/tmp/phase --overs=2 --max=60` — every
   match phase (run-up, shot, chase, run out, wicket close-up ...). Add `--fixed-fps 30`.
-- `res://scripts/match/visual/figure_preview.tscn -- --out=/tmp/fig` — the cricketer poses.
+- `res://scripts/match/visual/figure_preview.tscn -- --out=/tmp/fig` — the cricketer poses. Add `--motion=run` (or walk, jog,
+  bat_run, stop, throw, dive, celebrate, pickup; with `--fixed-fps 60`) for a film strip of one movement, or
+  `--delivery` for the view from behind the bowler (`--cam=x,y,z,lookx,looky,lookz,fov` tries another framing).
 
 `wc_test`, `nav_test` and `ui_shots` back up and restore your real World Cup save.
 
