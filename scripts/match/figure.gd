@@ -1,5 +1,5 @@
 extends Node3D
-## A low-poly cricketer built from batched vertex-coloured box meshes (one mesh
+## A low-poly cricketer built from smooth vertex-coloured tapered meshes (one
 ## per bone), with procedural animation: idle, run cycle with knees, batting
 ## stance + backlift + swings, bowling gather/delivery, fielder ready crouch,
 ## keeper squat, dives, throws, appeals, celebrations and umpire signals.
@@ -51,6 +51,7 @@ var _swing_hit_known := false
 var _swing_from := Vector3(-0.12, -0.97, -0.2)
 var _cur_bat_dir := Vector3(-0.12, -0.97, -0.2)   # bat grip->toe, figure frame
 var _t := 0.0
+var _idle_seed := randf() * TAU
 var _target_set := false         # until set_target() is called, hold the spawn position
 
 var mirror: Node3D               # parent of the body: x scale -1 for a left-hander
@@ -58,6 +59,8 @@ var body: Node3D
 var hips: Node3D
 var chest: Node3D
 var head: Node3D
+var foot_l: Node3D
+var foot_r: Node3D
 var leg_l: Node3D
 var leg_r: Node3D
 var shin_l: Node3D
@@ -76,7 +79,11 @@ const SHIN := 0.45
 const UPPER := 0.30
 const FORE := 0.30
 const SHOULDER_Y := 0.54   # above hips
-const SHOULDER_X := 0.24
+const SHOULDER_X := 0.215
+const ANKLE := 0.38        # knee -> ankle
+const FOOT_H := 0.07       # ankle -> sole
+const FORE_SLEEVE := 0.31  # umpires: sleeve to the elbow and beyond
+const BAT_RIG_POS := Vector3(0, 0.36, 0.3)
 const GRIP_R := 0.30       # bat rig origin -> hands
 
 var trousers_override := Color(0, 0, 0, 0)   # alpha 0 = derive from the shirt
@@ -219,7 +226,7 @@ func _build() -> void:
 	var accent: Color = Color(0.13, 0.14, 0.18) if ump else trim
 	var pad := Color(0.97, 0.97, 0.95)
 	var shoe := Color(0.95, 0.95, 0.95) if not ump else Color(0.08, 0.08, 0.08)
-	var glove := Color(0.96, 0.96, 0.92) if role == Role.BATTER else (Color(0.92, 0.78, 0.45) if role == Role.KEEPER else skin)
+	var glove := Color(0.96, 0.96, 0.92) if role == Role.BATTER else (Color(0.80, 0.30, 0.16) if role == Role.KEEPER else skin)
 	var ck := "%s_%s_%s_%s_%d" % [top.to_html(), trousers.to_html(), accent.to_html(), skin.to_html(), role]
 
 	mirror = Node3D.new()
@@ -230,82 +237,113 @@ func _build() -> void:
 	mirror.add_child(body)
 	hips = _joint(body, Vector3(0, HIP_Y, 0))
 	_part(hips, "hips" + ck, func(k):
-		k.box(Vector3(0.36, 0.2, 0.22), Vector3(0, -0.02, 0), trousers))
-	# Legs (thigh + shin with pad/shoe)
+		k.loft([[Vector3(0, -0.13, 0), 0.13, 0.1, trousers], [Vector3(0, -0.06, -0.005), 0.175, 0.125, trousers],
+			[Vector3(0, 0.03, 0), 0.165, 0.115, trousers], [Vector3(0, 0.09, 0), 0.15, 0.1, trousers]], 10, 0.2))
+	# Legs: thigh, shin (with the pad) and a foot on its own ankle joint
 	var legs := []
 	for side in [1.0, -1.0]:
-		var th := _joint(hips, Vector3(side * 0.1, -0.06, 0))
+		var th := _joint(hips, Vector3(side * 0.095, -0.06, 0))
 		_part(th, "thigh%s%d" % [ck, int(side)], func(k):
-			k.box(Vector3(0.16, THIGH, 0.18), Vector3(0, -THIGH * 0.5, 0), trousers)
+			k.loft([[Vector3(0, 0.06, -0.005), 0.07, 0.085, trousers], [Vector3(0, -0.06, 0), 0.092, 0.105, trousers],
+				[Vector3(0, -0.24, 0.004), 0.08, 0.09, trousers], [Vector3(0, -THIGH, 0.002), 0.067, 0.073, trousers]], 8, 0.15)
 			if not ump:
-				k.box(Vector3(0.02, THIGH * 0.9, 0.1), Vector3(side * 0.085, -THIGH * 0.5, 0), accent)
-			if padded:
-				k.box(Vector3(0.18, 0.16, 0.08), Vector3(0, -THIGH + 0.08, 0.1), pad))
+				k.box(Vector3(0.014, THIGH * 0.8, 0.045), Vector3(side * 0.083, -THIGH * 0.5, 0), accent, Basis(Vector3(0, 0, 1), side * -0.045))
+			if padded:   # knee roll and thigh flap of the pad
+				k.loft([[Vector3(0, -THIGH - 0.02, 0.035), 0.09, 0.075, pad], [Vector3(0, -THIGH + 0.07, 0.035), 0.098, 0.082, pad],
+					[Vector3(0, -THIGH + 0.15, 0.03), 0.088, 0.075, pad]], 8, 0.3))
 		var sh := _joint(th, Vector3(0, -THIGH, 0))
 		_part(sh, "shin%s%d" % [ck, int(side)], func(k):
+			k.blob(Vector3.ZERO, Vector3(0.067, 0.07, 0.074), trousers, -1.0, 1.0, 8, 4)   # knee
+			k.loft([[Vector3(0, 0.0, 0), 0.066, 0.073, trousers], [Vector3(0, -0.12, -0.008), 0.068, 0.076, trousers],
+				[Vector3(0, -ANKLE + 0.02, -0.004), 0.06, 0.066, trousers]], 8, 0.15)
 			if padded:
-				k.box(Vector3(0.18, SHIN - 0.06, 0.2), Vector3(0, -SHIN * 0.45, 0.03), pad)
-				k.box(Vector3(0.05, SHIN - 0.1, 0.04), Vector3(0, -SHIN * 0.45, 0.14), pad.darkened(0.12))
-			else:
-				k.box(Vector3(0.14, SHIN - 0.06, 0.16), Vector3(0, -SHIN * 0.45, 0), trousers)
-			k.box(Vector3(0.14, 0.08, 0.28), Vector3(0, -SHIN + 0.04, 0.05), shoe))
-		legs.append([th, sh])
+				k.loft([[Vector3(0, 0.02, 0.035), 0.09, 0.07, pad], [Vector3(0, -0.14, 0.035), 0.094, 0.072, pad],
+					[Vector3(0, -ANKLE + 0.03, 0.03), 0.08, 0.062, pad], [Vector3(0, -ANKLE - 0.005, 0.045), 0.07, 0.066, pad]], 8, 0.35)
+				for gx in [-0.032, 0.032]:   # the pad's vertical canes
+					k.box(Vector3(0.008, 0.3, 0.012), Vector3(gx, -0.17, 0.104), pad.darkened(0.22)))
+		var ft := _joint(sh, Vector3(0, -ANKLE, 0))
+		_part(ft, "foot%s%d" % [ck, int(side)], func(k):
+			k.loft([[Vector3(0, 0.045, -0.005), 0.042, 0.055, shoe], [Vector3(0, 0.0, 0.03), 0.047, 0.105, shoe],
+				[Vector3(0, -0.05, 0.045), 0.052, 0.14, shoe]], 8, 0.3)
+			k.loft([[Vector3(0, -0.045, 0.045), 0.055, 0.144, shoe.darkened(0.45)],
+				[Vector3(0, -FOOT_H, 0.045), 0.053, 0.142, shoe.darkened(0.45)]], 8, 0.3))
+		legs.append([th, sh, ft])
 	leg_l = legs[0][0]
 	shin_l = legs[0][1]
+	foot_l = legs[0][2]
 	leg_r = legs[1][0]
 	shin_r = legs[1][1]
+	foot_r = legs[1][2]
 	# Chest
 	chest = _joint(hips, Vector3(0, 0.04, 0))
 	torso = _part(chest, "chest" + ck, func(k):
-		var coat := 0.12 if ump else 0.0
-		k.box(Vector3(0.4, 0.42, 0.24), Vector3(0, 0.25 - coat * 0.5, 0), top, Basis.IDENTITY, Vector3.ZERO, false)
-		if ump:
-			k.box(Vector3(0.42, 0.2, 0.26), Vector3(0, -0.02, 0), top.darkened(0.04))
-		k.box(Vector3(0.46, 0.12, 0.26), Vector3(0, SHOULDER_Y - 0.08, 0), top)   # shoulders
-		k.box(Vector3(0.2, 0.05, 0.27), Vector3(0, SHOULDER_Y - 0.03, 0), accent)  # collar
-		if not ump:
-			k.box(Vector3(0.41, 0.06, 0.25), Vector3(0, 0.08, 0), accent)          # waist band
-			k.box(Vector3(0.1, 0.12, 0.02), Vector3(0.09, 0.36, 0.125), accent)    # chest badge
+		if ump:   # long coat, open over the hips
+			k.loft([[Vector3(0, -0.24, 0), 0.215, 0.155, top.darkened(0.06)], [Vector3(0, 0.08, 0), 0.175, 0.125, top],
+				[Vector3(0, 0.32, 0.004), 0.205, 0.135, top], [Vector3(0, 0.45, -0.005), 0.19, 0.105, top],
+				[Vector3(0, 0.52, -0.01), 0.075, 0.065, top]], 10, 0.25)
+			k.box(Vector3(0.018, 0.5, 0.01), Vector3(0, 0.1, 0.143), UMP_COAT.darkened(0.3))
 		else:
-			k.box(Vector3(0.06, 0.34, 0.02), Vector3(0, 0.28, 0.125), UMP_COAT.darkened(0.22))
-		k.box(Vector3(0.1, 0.08, 0.1), Vector3(0, SHOULDER_Y + 0.02, 0), skin))   # neck
+			k.loft([[Vector3(0, 0.0, 0), 0.168, 0.118, top], [Vector3(0, 0.05, 0), 0.165, 0.118, accent],
+				[Vector3(0, 0.05, 0), 0.168, 0.119, top], [Vector3(0, 0.14, 0.004), 0.165, 0.118, top],
+				[Vector3(0, 0.33, 0.006), 0.198, 0.132, top], [Vector3(0, 0.45, -0.005), 0.185, 0.105, top],
+				[Vector3(0, 0.52, -0.01), 0.075, 0.065, top]], 10, 0.25)
+			k.box(Vector3(0.06, 0.07, 0.012), Vector3(0.085, 0.36, 0.125), accent)
+		k.loft([[Vector3(0, 0.495, -0.008), 0.085, 0.076, accent], [Vector3(0, 0.535, -0.008), 0.068, 0.066, accent]], 8)
+		k.loft([[Vector3(0, 0.5, -0.008), 0.052, 0.055, skin], [Vector3(0, 0.63, 0), 0.05, 0.055, skin]], 8))
 	# Head
-	head = _joint(chest, Vector3(0, SHOULDER_Y + 0.17, 0))
+	head = _joint(chest, Vector3(0, SHOULDER_Y + 0.15, 0))
+	head.scale = Vector3.ONE * 1.08
+	var hair := Color(0.15, 0.1, 0.07)
 	_part(head, "head" + ck, func(k):
-		k.box(Vector3(0.22, 0.25, 0.23), Vector3(0, 0, 0), skin)
-		k.box(Vector3(0.05, 0.05, 0.04), Vector3(0, -0.01, 0.125), skin.darkened(0.08))   # nose
-		k.box(Vector3(0.14, 0.03, 0.01), Vector3(0, 0.04, 0.117), Color(0.12, 0.1, 0.1))  # brow/eyes
+		k.loft([[Vector3(0, -0.125, 0.025), 0.035, 0.04, skin], [Vector3(0, -0.085, 0.015), 0.062, 0.078, skin],
+			[Vector3(0, -0.01, 0.005), 0.079, 0.096, skin], [Vector3(0, 0.06, 0), 0.08, 0.098, skin],
+			[Vector3(0, 0.115, -0.005), 0.05, 0.065, skin]], 10)
+		k.box(Vector3(0.022, 0.035, 0.025), Vector3(0, -0.02, 0.105), skin.darkened(0.06))
+		for ex in [-0.032, 0.032]:
+			k.box(Vector3(0.026, 0.013, 0.01), Vector3(ex, 0.012, 0.094), Color(0.12, 0.1, 0.1))
 		if padded:
 			var helm := trim.darkened(0.1) if role == Role.BATTER else shirt.darkened(0.15)
-			k.box(Vector3(0.27, 0.17, 0.28), Vector3(0, 0.1, -0.01), helm)
-			k.box(Vector3(0.29, 0.03, 0.12), Vector3(0, 0.03, 0.14), helm)            # peak
-			k.box(Vector3(0.24, 0.025, 0.03), Vector3(0, -0.04, 0.15), Color(0.7, 0.72, 0.75))
-			k.box(Vector3(0.24, 0.025, 0.03), Vector3(0, -0.1, 0.15), Color(0.7, 0.72, 0.75))
-			k.box(Vector3(0.03, 0.1, 0.03), Vector3(0, -0.07, 0.155), Color(0.7, 0.72, 0.75))
+			k.blob(Vector3(0, 0.03, -0.008), Vector3(0.108, 0.125, 0.128), helm, -0.1, 1.0, 10)
+			k.loft([[Vector3(0, -0.07, -0.05), 0.09, 0.075, helm], [Vector3(0, 0.03, -0.03), 0.107, 0.106, helm]], 10)   # ears and neck
+			k.box(Vector3(0.17, 0.014, 0.075), Vector3(0, 0.042, 0.135), helm.darkened(0.1), Basis(Vector3(1, 0, 0), 0.15))
+			for gy in [-0.035, -0.072, -0.105]:
+				k.box(Vector3(0.15, 0.011, 0.012), Vector3(0, gy, 0.127), Color(0.62, 0.64, 0.68))
 		elif ump:
-			k.box(Vector3(0.42, 0.03, 0.42), Vector3(0, 0.11, 0), UMP_HAT)
-			k.box(Vector3(0.24, 0.1, 0.24), Vector3(0, 0.17, 0), UMP_HAT)
-			k.box(Vector3(0.245, 0.025, 0.245), Vector3(0, 0.135, 0), Color(0.13, 0.14, 0.18))   # hat band
+			k.blob(Vector3(0, 0.0, -0.02), Vector3(0.086, 0.1, 0.09), hair, -0.55, 0.7, 10)
+			k.loft([[Vector3(0, 0.052, 0), 0.185, 0.2, UMP_HAT.darkened(0.12)], [Vector3(0, 0.068, 0), 0.18, 0.195, UMP_HAT]], 12)
+			k.loft([[Vector3(0, 0.066, -0.004), 0.1, 0.116, Color(0.13, 0.14, 0.18)], [Vector3(0, 0.092, -0.004), 0.098, 0.114, Color(0.13, 0.14, 0.18)],
+				[Vector3(0, 0.092, -0.004), 0.098, 0.114, UMP_HAT], [Vector3(0, 0.15, -0.004), 0.088, 0.1, UMP_HAT],
+				[Vector3(0, 0.165, -0.004), 0.06, 0.07, UMP_HAT]], 10)
 		else:
-			k.box(Vector3(0.24, 0.08, 0.25), Vector3(0, 0.13, 0), accent)               # cap
-			k.box(Vector3(0.2, 0.025, 0.14), Vector3(0, 0.095, 0.17), accent)           # brim
-			k.box(Vector3(0.23, 0.05, 0.24), Vector3(0, 0.07, -0.01), Color(0.18, 0.13, 0.1))  # hair
-			# back of the head: hair, so a figure seen from behind (the bowler from the
-			# bowler-end camera) doesn't read as a face
-			k.box(Vector3(0.232, 0.15, 0.03), Vector3(0, 0.0, -0.11), Color(0.18, 0.13, 0.1)))
+			k.blob(Vector3(0, 0.0, -0.02), Vector3(0.086, 0.115, 0.092), hair, -0.6, 0.75, 10)
+			k.blob(Vector3(0, 0.045, -0.006), Vector3(0.094, 0.1, 0.112), accent, 0.0, 1.0, 10)   # cap
+			k.box(Vector3(0.12, 0.012, 0.09), Vector3(0, 0.05, 0.135), accent.darkened(0.12), Basis(Vector3(1, 0, 0), 0.18)))
 	# Arms
 	var arms := []
 	for side in [1.0, -1.0]:
-		var ua := _joint(chest, Vector3(side * SHOULDER_X, SHOULDER_Y - 0.06, 0))
+		var ua := _joint(chest, Vector3(side * SHOULDER_X, SHOULDER_Y - 0.08, 0))
+		var sleeve := FORE_SLEEVE if ump else 0.17
 		_part(ua, "upper%s%d" % [ck, int(side)], func(k):
-			k.box(Vector3(0.12, 0.16, 0.13), Vector3(0, -0.07, 0), top)
-			k.box(Vector3(0.122, 0.04, 0.132), Vector3(0, -0.15, 0), accent)
-			k.box(Vector3(0.1, UPPER - 0.14, 0.1), Vector3(0, -UPPER * 0.5 - 0.08, 0), skin if not ump else top))
+			k.blob(Vector3(0, 0.0, 0), Vector3(0.068, 0.062, 0.074), top, 0.0, 1.0, 8, 3)
+			k.loft([[Vector3(0, 0.0, 0), 0.068, 0.074, top], [Vector3(0, -sleeve + 0.03, 0), 0.062, 0.066, top],
+				[Vector3(0, -sleeve + 0.03, 0), 0.063, 0.067, accent if not ump else top],
+				[Vector3(0, -sleeve, 0), 0.062, 0.066, accent if not ump else top]], 8)
+			if not ump:
+				k.loft([[Vector3(0, -0.12, 0), 0.046, 0.05, skin], [Vector3(0, -UPPER - 0.015, 0), 0.038, 0.042, skin]], 8))
 		var fa := _joint(ua, Vector3(0, -UPPER, 0))
-		var gs := 0.15 if role == Role.KEEPER else 0.11
+		var arm_c: Color = top if ump else skin
 		var fmi := _part(fa, "fore%s%d" % [ck, int(side)], func(k):
-			k.box(Vector3(0.09, FORE - 0.08, 0.09), Vector3(0, -FORE * 0.4, 0), skin)
-			k.box(Vector3(gs, 0.12, gs), Vector3(0, -FORE + 0.02, 0), glove))
+			k.loft([[Vector3(0, 0.02, 0), 0.036, 0.04, arm_c], [Vector3(0, -0.07, 0), 0.042, 0.045, arm_c],
+				[Vector3(0, -FORE + 0.05, 0), 0.029, 0.031, arm_c]], 8)
+			if role == Role.KEEPER:
+				k.loft([[Vector3(0, -FORE + 0.1, 0), 0.05, 0.05, glove.darkened(0.25)], [Vector3(0, -FORE + 0.04, 0), 0.052, 0.055, glove],
+					[Vector3(0, -FORE - 0.04, 0.005), 0.078, 0.05, glove], [Vector3(0, -FORE - 0.12, 0.01), 0.055, 0.035, glove]], 8, 0.2)
+			elif role == Role.BATTER:
+				k.loft([[Vector3(0, -FORE + 0.09, 0), 0.046, 0.046, glove], [Vector3(0, -FORE + 0.02, 0), 0.054, 0.054, glove],
+					[Vector3(0, -FORE - 0.05, 0), 0.05, 0.052, glove]], 8, 0.25)
+			else:
+				k.loft([[Vector3(0, -FORE + 0.055, 0), 0.03, 0.032, skin], [Vector3(0, -FORE, 0.004), 0.034, 0.042, skin],
+					[Vector3(0, -FORE - 0.085, 0.012), 0.022, 0.032, skin]], 8, 0.2))
 		fmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		arms.append([ua, fa])
 	arm_l = arms[0][0]
@@ -313,14 +351,16 @@ func _build() -> void:
 	arm_r = arms[1][0]
 	fore_r = arms[1][1]
 	if role == Role.BATTER:
-		bat_rig = _joint(chest, Vector3(0, 0.36, 0.3))
+		# Full-size bat: 0.86 m from the top of the handle to the toe. The batting swing relies on these lengths.
+		bat_rig = _joint(chest, BAT_RIG_POS)
 		bat = _joint(bat_rig, Vector3.ZERO)
 		_part(bat, "bat", func(k):
-			k.box(Vector3(0.035, 0.3, 0.035), Vector3(0, -GRIP_R - 0.12, 0), Color(0.12, 0.12, 0.14))
-			k.box(Vector3(0.05, 0.56, 0.11), Vector3(0, -GRIP_R - 0.27 - 0.28, 0), Color(0.90, 0.80, 0.58))
-			k.box(Vector3(0.03, 0.5, 0.06), Vector3(-0.035, -GRIP_R - 0.27 - 0.28, 0), Color(0.80, 0.68, 0.46)))
-	elif role == Role.KEEPER:
-		pass
+			var grip := Color(0.12, 0.12, 0.14)
+			var wood := Color(0.90, 0.80, 0.58)
+			k.loft([[Vector3(0, -GRIP_R + 0.03, 0), 0.02, 0.02, grip], [Vector3(0, -GRIP_R - 0.24, 0), 0.017, 0.018, grip]], 8)
+			k.loft([[Vector3(0, -GRIP_R - 0.22, 0), 0.018, 0.02, wood], [Vector3(0, -GRIP_R - 0.29, 0), 0.02, 0.054, wood],
+				[Vector3(-0.006, -GRIP_R - 0.68, 0), 0.032, 0.055, wood], [Vector3(-0.004, -GRIP_R - 0.8, 0), 0.02, 0.054, wood],
+				[Vector3(0, -GRIP_R - 0.83, 0), 0.014, 0.045, wood.darkened(0.15)]], 8, 0.7))
 
 
 # ------------------------------------------------------------------ public API
@@ -456,17 +496,19 @@ func _process(delta: float) -> void:
 	var to := Vector3(target.x - position.x, 0, target.z - position.z)
 	var dist := to.length()
 	moving = dist > 0.05
-	var run_target := 0.0
+	var mv := 0.0
 	if moving:
 		var step := minf(dist, speed * delta)
 		position += to / dist * step
-		face_dir = face_dir.lerp(to / dist, clampf(delta * 10.0, 0.0, 1.0)).normalized()
-		run_target = clampf(speed / 6.5, 0.5, 1.0)
-		# Cadence matched to stride length (thigh swing +-0.85*r over a 0.9 m leg)
-		# so feet don't skate at jogging / walking speeds.
-		var mv := step / maxf(delta, 0.0001)
-		_phase += delta * clampf(mv * PI / (1.8 * sin(0.85 * run_target)), 5.0, 17.0)
-	_run_k = move_toward(_run_k, run_target, delta * 6.0)
+		_turn_to(to / dist, delta * 10.0)
+		mv = step / maxf(delta, 0.0001)
+	_dist_left = dist
+	# The drawn gait catches up with the real speed over a fraction of a second, so setting off
+	# leans in and pulling up leans back.
+	_surge = lerpf(_surge, clampf((mv - _gait_v) / 6.5, -1.0, 1.0), clampf(delta * 14.0, 0.0, 1.0))
+	_gait_v = move_toward(_gait_v, mv, delta * (22.0 if mv > _gait_v else 30.0))
+	_phase = fposmod(_phase + delta * maxf(_gait_v, 0.8) * PI / _step_len(_gait_v), TAU)
+	_run_k = move_toward(_run_k, 1.0 if moving else 0.0, delta * 5.0)
 	if not moving:
 		_watch_ball(delta)
 	_auto_gather(dist)
@@ -474,8 +516,39 @@ func _process(delta: float) -> void:
 	if role == Role.UMPIRE:
 		_update_ump_watch(delta)
 	if face_dir.length() > 0.01:
-		rotation.y = atan2(face_dir.x, face_dir.z)
+		var want := atan2(face_dir.x, face_dir.z)
+		if _last_pos == Vector3.INF or _last_pos.distance_to(position) > 2.0:
+			rotation.y = want   # just placed here: no turning on the spot
+		else:
+			rotation.y = lerp_angle(rotation.y, want, 1.0 - exp(-delta * 12.0))
+	_last_pos = position
 	_animate(delta)
+
+
+var _last_pos := Vector3.INF
+var _gait_v := 0.0       # speed the legs are showing (m/s)
+var _surge := 0.0        # -1 pulling up .. 1 setting off
+var _dist_left := 0.0
+var _pose_q := {}        # joint -> last shown rotation, for easing between poses
+
+
+## Metres covered per step: a stroll takes short steps, a sprint long ones.
+static func _step_len(v: float) -> float:
+	return clampf(0.45 + 0.21 * v, 0.55, 1.9)
+
+
+## One leg of the walk / run cycle: [thigh, knee]. ph 0 = foot reaching forward to land,
+## 0..PI on the ground, PI..TAU swinging through.
+static func _gait_leg(ph: float, amp: float, run: float) -> Array:
+	var swing := maxf(0.0, -sin(ph + 0.3))
+	var thigh := -(lerpf(0.06, 0.2, run) + amp * cos(ph))
+	var knee := lerpf(0.07, 0.24, run) + lerpf(0.85, 1.65, run) * pow(swing, 1.2)
+	return [thigh, knee]
+
+
+func _turn_to(d: Vector3, k: float) -> void:
+	var a := lerp_angle(atan2(face_dir.x, face_dir.z), atan2(d.x, d.z), clampf(k, 0.0, 1.0))
+	face_dir = Vector3(sin(a), 0, cos(a))
 
 
 var _gathered_for := Vector3.INF
@@ -523,11 +596,19 @@ func _update_reach(delta: float) -> void:
 func _apply_reach() -> void:
 	var inv := chest.global_transform.affine_inverse()
 	var tgt := inv * _reach_pt
-	for e in [[arm_l, fore_l, 0.07], [arm_r, fore_r, -0.07]]:
+	_hands_to(tgt + Vector3(0.07, 0, 0), tgt - Vector3(0.07, 0, 0), _reach_w)
+
+
+## Blends both arms from their current pose to hands at two points (chest space).
+func _hands_to(l: Vector3, r: Vector3, w: float) -> void:
+	for e in [[arm_l, fore_l, l], [arm_r, fore_r, r]]:
 		var ua: Node3D = e[0]
 		var fa: Node3D = e[1]
-		var fk := ua.position + ua.basis * (Vector3(0, -UPPER, 0) + fa.basis * Vector3(0, -FORE, 0))
-		_aim_arm(ua, fa, fk.lerp(tgt + Vector3(e[2], 0, 0), _reach_w))
+		var qu := ua.quaternion
+		var qf := fa.quaternion
+		_aim_arm(ua, fa, e[2])
+		ua.quaternion = qu.slerp(ua.quaternion, w)
+		fa.quaternion = qf.slerp(fa.quaternion, w)
 
 
 ## Standing fielders turn to keep the ball in front of them while it is in play
@@ -547,10 +628,7 @@ func _watch_ball(delta: float) -> void:
 	var d := Vector3(bp.x - position.x, 0, bp.z - position.z)
 	if d.length() < 0.6:
 		return
-	var nd := face_dir.lerp(d.normalized(), clampf(delta * 5.0, 0.0, 1.0))
-	nd.y = 0.0
-	if nd.length() > 0.05:
-		face_dir = nd.normalized()
+	_turn_to(d.normalized(), delta * 5.0)
 
 
 var _ump_watch := 0.0
@@ -609,26 +687,52 @@ func _animate(delta: float) -> void:
 	var body_roll := Vector3.ZERO     # body rotation (dives)
 	var body_shift := Vector3.ZERO
 
+	var hip_yaw := 0.0
+	var hip_roll := 0.0
+	var hands := []                   # [left, right, weight]: hands placed at points in chest space
+
 	var r := _run_k
+	var breath := sin(_t * 2.2) * 0.015
+	lean = breath
+	ua_l.z = 0.12 + breath
+	ua_r.z = -0.12 - breath
+	var run := smoothstep(2.0, 4.6, _gait_v)   # 0 walking .. 1 running
 	if r > 0.01:
-		var s := sin(_phase)
 		var c := cos(_phase)
-		th_l.x = -s * 0.85 * r
-		th_r.x = s * 0.85 * r
-		sh_l = (0.25 + 0.95 * maxf(0.0, c)) * r
-		sh_r = (0.25 + 0.95 * maxf(0.0, -c)) * r
-		ua_l.x = s * 0.8 * r
-		ua_r.x = -s * 0.8 * r
-		fa_l = -1.1 * r
-		fa_r = -1.1 * r
-		lean = 0.18 * r
-		lift = absf(c) * 0.05 * r
-	else:
-		# idle breathing
-		var b := sin(_t * 2.2) * 0.015
-		lean = b
-		ua_l.z = 0.12 + b
-		ua_r.z = -0.12 - b
+		var amp := asin(clampf(_step_len(_gait_v) / (PI * 0.88), 0.0, 0.8)) * lerpf(1.25, 1.0, run)
+		var gl := _gait_leg(_phase, amp, run)
+		var gr := _gait_leg(_phase + PI, amp, run)
+		th_l.x = gl[0] * r
+		th_r.x = gr[0] * r
+		sh_l = gl[1] * r
+		sh_r = gr[1] * r
+		var arm := lerpf(0.4, 0.85, run) * r
+		ua_l.x = (c * arm + 0.12 * run) * r
+		ua_r.x = (-c * arm + 0.12 * run) * r
+		fa_l = -lerpf(0.25, 1.45 + 0.25 * c, run) * r
+		fa_r = -lerpf(0.25, 1.45 - 0.25 * c, run) * r
+		hip_yaw = -lerpf(0.08, 0.16, run) * c * r
+		hip_roll = lerpf(0.03, 0.05, run) * sin(_phase) * r
+		twist = lerpf(0.06, 0.2, run) * c * r
+		body_shift.x = 0.02 * sin(_phase) * r
+		head_yaw = -twist
+		lean = lerpf(lean, lerpf(0.04, 0.22, run) + _surge * 0.3, r)
+	if r < 0.99 and role == Role.FIELDER and not ready_pose:
+		# Between balls: shift the weight from foot to foot, hands on hips now and then.
+		var k0 := 1.0 - r
+		var sway := sin(_t * 0.55 + _idle_seed)
+		body_shift.x += 0.035 * sway * k0
+		hip_roll += 0.05 * sway * k0
+		th_l.z = 0.07 * k0
+		th_r.z = -0.07 * k0
+		sh_l = lerpf(sh_l, 0.22 * maxf(0.0, -sway), k0)
+		th_l.x = lerpf(th_l.x, -0.12 * maxf(0.0, -sway), k0)
+		sh_r = lerpf(sh_r, 0.22 * maxf(0.0, sway), k0)
+		th_r.x = lerpf(th_r.x, -0.12 * maxf(0.0, sway), k0)
+		head_yaw = lerpf(head_yaw, 0.35 * sin(_t * 0.31 + _idle_seed * 2.0), k0)
+		var hh := smoothstep(0.35, 0.7, sin(_t * 0.4 + _idle_seed * 3.0)) * k0
+		if hh > 0.0:
+			hands = [Vector3(0.2, 0.05, 0.05), Vector3(-0.2, 0.05, 0.05), hh]
 
 	var idle := 1.0 - r
 	if idle > 0.0:
@@ -641,6 +745,8 @@ func _animate(delta: float) -> void:
 				th_r = th_r.lerp(Vector3(0.1, 0, -0.02), idle)
 				sh_r = lerpf(sh_r, 0.22, idle)
 				lean = lerpf(lean, 0.2, idle)
+				body_yaw = 0.7 * idle   # half turned towards the pitch, watching the bowler come past
+				head_yaw = -0.35 * idle
 				head_pitch = lerpf(head_pitch, 0.08, idle)
 			Role.BATTER:
 				# Side-on stance, knees flexed, head turned to the bowler.
@@ -662,7 +768,7 @@ func _animate(delta: float) -> void:
 					ua_r = ua_r.lerp(Vector3(-0.9, 0, -0.12), idle)
 					fa_l = lerpf(fa_l, -0.5, idle)
 					fa_r = lerpf(fa_r, -0.5, idle)
-					head_pitch = -0.4 * idle
+					head_pitch = 0.5 * idle
 			Role.UMPIRE:
 				ua_l = ua_l.lerp(Vector3(0.35, 0, 0.18), idle)
 				ua_r = ua_r.lerp(Vector3(0.35, 0, -0.18), idle)
@@ -695,7 +801,12 @@ func _animate(delta: float) -> void:
 					ua_r = ua_r.lerp(Vector3(-0.55, 0, -0.3), idle)
 					fa_l = lerpf(fa_l, -0.3, idle)
 					fa_r = lerpf(fa_r, -0.3, idle)
-					head_pitch = -0.35 * idle
+					head_pitch = 0.45 * idle
+					# hands cupped in front, rocking gently on the balls of the feet
+					var rock := sin(_t * 3.1 + _idle_seed)
+					body_shift.x += 0.025 * rock * idle
+					body_shift.z += 0.04 * idle
+					hands = [Vector3(0.12, 0.02, 0.4), Vector3(-0.12, 0.02, 0.4), idle]
 
 	# ---------------- bowling gather (leap, front arm up)
 	if _gather_t >= 0.0:
@@ -728,12 +839,11 @@ func _animate(delta: float) -> void:
 		theta = lerpf(-0.1, -1.7, _ease(_backlift_s))
 		if not _striker_pose() and _swing_t < 0.0:
 			theta = 0.45
-			if r < 0.6:
-				# leaning on the bat: toe grounded just in front, hands on the handle
-				use_dir = true
-				bat_dir = BAT_REST
-				bat_face = Vector3(0, 0, 1)
-		elif _swing_t < 0.0 and r < 0.6:
+			# leaning on the bat: toe grounded just in front, hands on the handle
+			use_dir = true
+			bat_dir = BAT_REST
+			bat_face = Vector3(0, 0, 1)
+		elif _swing_t < 0.0:
 			use_dir = true
 			bat_dir = _slerp_dir(BAT_STANCE, BAT_BACK, _ease(_backlift_s))
 			# small trigger movement: weight onto the back foot as the bat goes up
@@ -879,19 +989,15 @@ func _animate(delta: float) -> void:
 		else:
 			if t > 0.5:
 				_swing_t = -1.0
+	var carry := 0.0     # batter running: bat in one hand, arms pumping
+	var slide := 0.0     # ... and reaching out to ground it over the last couple of metres
 	if role == Role.BATTER and r > 0.05 and _swing_t < 0.0:
-		var ct := 0.5 + sin(_phase) * 0.15   # carry the bat while running
-		if use_dir and r < 0.6:
-			# blend from the stance / resting bat into the carry over a few frames
-			# (it used to snap in one frame when a batter set off)
-			var cb := body.basis * hips.basis * chest.basis
-			var rb := Basis.from_euler(Vector3(0, 0, ct))
-			var kk := _ease((r - 0.05) / 0.55)
-			bat_dir = _slerp_dir(bat_dir, cb * rb * Vector3.DOWN, kk)
-			bat_face = bat_face.lerp(cb * rb * Vector3(1, 0, 0), kk).normalized()
-		else:
-			theta = ct
-			use_dir = false
+		carry = _ease((r - 0.05) / 0.55)
+		if _gait_v > 4.0:
+			slide = _ease(1.0 - _dist_left / 2.4) * carry
+			lean += 0.45 * slide
+			ua_r = ua_r.lerp(Vector3(-1.15, 0, -0.1), slide)
+			fa_r = lerpf(fa_r, -0.1, slide)
 	_bat_theta = theta
 
 	# ---------------- other actions
@@ -901,14 +1007,24 @@ func _animate(delta: float) -> void:
 		var dur := 0.6
 		match _act:
 			"throw":
-				dur = 0.6
-				var k1 := _ease(t / 0.16)
-				var k2 := _ease((t - 0.16) / 0.14)
-				ua_r = Vector3(lerpf(lerpf(ua_r.x, PI * 0.75, k1), PI * 1.85, k2), 0, -0.25)
-				fa_r = lerpf(-1.2, 0.0, k2)
-				ua_l = Vector3(lerpf(ua_l.x, -PI * 0.5, k1) * (1.0 - k2 * 0.6), 0, 0.2)
-				twist = lerpf(0.0, -0.6, k1) + k2 * 1.0
-				lean = lean + k2 * 0.3
+				# step in with the front foot, arm drawn back, then over the top and across the body
+				dur = 0.62
+				var k1 := _ease(t / 0.14)
+				var k2 := _ease((t - 0.13) / 0.12)
+				var w := k1 * (1.0 - _ease((t - 0.34) / 0.28))
+				# (once over the top, the same angle a full turn back: the arm drops, not swings up again)
+				var over := lerpf(PI * 0.62, PI * 1.78, k2) - (TAU if k2 >= 1.0 else 0.0)
+				ua_r = ua_r.lerp(Vector3(over, 0, lerpf(-0.5, 0.15, k2)), w)
+				fa_r = lerpf(fa_r, lerpf(-1.7, -0.1, k2), w)
+				ua_l = ua_l.lerp(Vector3(lerpf(-PI * 0.52, 0.5, k2), 0, 0.25), w)
+				fa_l = lerpf(fa_l, lerpf(-0.1, -1.2, k2), w)
+				twist = lerpf(twist, lerpf(-0.75, 0.55, k2), w)
+				lean = lerpf(lean, lerpf(-0.12, 0.5, k2), w)
+				th_l = th_l.lerp(Vector3(lerpf(-0.75, -0.5, k2), 0, 0.05), w)
+				sh_l = lerpf(sh_l, lerpf(0.5, 0.35, k2), w)
+				th_r = th_r.lerp(Vector3(lerpf(0.15, 0.6, k2), 0, -0.1), w)
+				sh_r = lerpf(sh_r, lerpf(0.4, 0.7, k2), w)
+				head_yaw = lerpf(head_yaw, -twist, w)
 			"celebrate":
 				dur = 1.8
 				var j := absf(sin(t * 8.0)) * (1.0 - _ease((t - 1.4) / 0.4))
@@ -917,6 +1033,13 @@ func _animate(delta: float) -> void:
 				ua_r = Vector3(-PI + 0.25, 0, -0.45)
 				fa_l = -0.2 * j
 				fa_r = -0.2 * j
+				if _idle_seed > PI:   # some punch the air with one fist instead
+					ua_l = Vector3(-0.5, 0, 0.5)
+					fa_l = -1.9
+				sh_l = 0.25 + 0.75 * j   # heels kick up in the jump
+				sh_r = 0.25 + 0.45 * j
+				th_l = Vector3(-0.2 - 0.25 * j, 0, 0.12)
+				th_r = Vector3(-0.15, 0, -0.12)
 				head_pitch = 0.3
 			"appeal":
 				dur = 1.3
@@ -986,7 +1109,7 @@ func _animate(delta: float) -> void:
 		else:
 			body_roll.z = -signf(_dive_side) * 1.4 * down
 			body_roll.x = 0.3 * down
-		lift += sin(clampf(t / 0.3, 0.0, 1.0) * PI) * 0.25
+		lift += sin(clampf(t / 0.3, 0.0, 1.0) * PI) * 0.25 + 0.07 * down
 		ua_l = ua_l.lerp(Vector3(-PI + 0.15, 0, 0.15), down)
 		ua_r = ua_r.lerp(Vector3(-PI + 0.15, 0, -0.15), down)
 		fa_l = lerpf(fa_l, 0.0, down)
@@ -996,7 +1119,13 @@ func _animate(delta: float) -> void:
 		sh_l = lerpf(sh_l, 0.3, down)
 		sh_r = lerpf(sh_r, 0.6, down)
 		lean = lerpf(lean, 0.0, down)
-		if t > 1.1:
+		# up again through one knee
+		var kneel := _ease((t - 0.72) / 0.2) * (1.0 - _ease((t - 0.92) / 0.25))
+		th_l = th_l.lerp(Vector3(-1.45, 0, 0.1), kneel)
+		sh_l = lerpf(sh_l, 1.5, kneel)
+		sh_r = lerpf(sh_r, 1.5, kneel)
+		lean = lerpf(lean, 0.5, kneel)
+		if t > 1.17:
 			_dive_t = -1.0
 
 	# ---------------- reaching for the ball: get low for a low ball; the keeper
@@ -1012,12 +1141,12 @@ func _animate(delta: float) -> void:
 			sh_r = lerpf(sh_r, 0.7, rise)
 			lean = lerpf(lean, 0.25, rise)
 		elif lowk > 0.0:
-			th_l = th_l.lerp(Vector3(-1.0, 0, 0.25), lowk)
-			th_r = th_r.lerp(Vector3(-0.35, 0, -0.2), lowk)
-			sh_l = lerpf(sh_l, 1.2, lowk)
-			sh_r = lerpf(sh_r, 1.3, lowk)
-			lean = lerpf(lean, 0.95, lowk)
-			head_pitch = lerpf(head_pitch, -0.5, lowk)
+			th_l = th_l.lerp(Vector3(-1.45, 0, 0.25), lowk)
+			th_r = th_r.lerp(Vector3(-0.6, 0, -0.2), lowk)
+			sh_l = lerpf(sh_l, 1.75, lowk)
+			sh_r = lerpf(sh_r, 1.85, lowk)
+			lean = lerpf(lean, 1.0, lowk)
+			head_pitch = lerpf(head_pitch, 0.35, lowk)
 
 	# ---------------- head look
 	if look_point is Vector3 and _dive_t < 0.0:
@@ -1027,34 +1156,51 @@ func _animate(delta: float) -> void:
 		head_yaw = clampf(wrapf(want, -PI, PI), -1.3, 1.3)
 
 	# ---------------- apply
-	leg_l.rotation = th_l
-	leg_r.rotation = th_r
-	shin_l.rotation = Vector3(sh_l, 0, 0)
-	shin_r.rotation = Vector3(sh_r, 0, 0)
-	chest.rotation = Vector3(lean, twist, 0)
-	head.rotation = Vector3(-head_pitch, head_yaw, 0)
+	# Ease between poses so nothing snaps when an action starts or ends. Timed actions (batting,
+	# bowling) are shown exactly as posed.
+	var ek := 1.0
+	if _swing_t < 0.0 and _gather_t < 0.0:
+		ek = 1.0 - exp(-delta * (45.0 if _act == "throw" and _act_t >= 0.0 else 26.0))
+	_ease_joint(leg_l, Basis.from_euler(th_l), ek)
+	_ease_joint(leg_r, Basis.from_euler(th_r), ek)
+	_ease_joint(shin_l, Basis.from_euler(Vector3(sh_l, 0, 0)), ek)
+	_ease_joint(shin_r, Basis.from_euler(Vector3(sh_r, 0, 0)), ek)
+	# soles flat on the turf as far as the ankle bends; a trailing foot points its toes
+	foot_l.rotation = Vector3(clampf(-(th_l.x + sh_l), -0.4, 0.5), 0, -th_l.z)
+	foot_r.rotation = Vector3(clampf(-(th_r.x + sh_r), -0.4, 0.5), 0, -th_r.z)
+	hips.rotation = Vector3(0, hip_yaw, hip_roll)
+	_ease_joint(chest, Basis.from_euler(Vector3(lean, twist - hip_yaw, -hip_roll)), ek)
+	_ease_joint(head, Basis.from_euler(Vector3(-head_pitch, head_yaw, 0)), ek)
 	body.rotation = Vector3(body_roll.x, body_yaw, body_roll.z)
 	if role == Role.BATTER and bat_rig != null and _act_t < 0.0 and (_dive_t < 0.0):
 		if use_dir:
 			_pose_bat_dir(bat_dir, bat_face)
 		else:
 			_pose_bat(theta, bat_yaw)
+		if carry > 0.0:
+			_pose_bat_carry(ua_l, ua_r, fa_l, fa_r, slide, carry)
 	else:
-		arm_l.rotation = ua_l
-		arm_r.rotation = ua_r
 		arm_l.scale = Vector3.ONE
 		arm_r.scale = Vector3.ONE
-		fore_l.rotation = Vector3(fa_l, 0, 0)
-		fore_r.rotation = Vector3(fa_r, 0, 0)
+		_ease_joint(arm_l, Basis.from_euler(ua_l), ek)
+		_ease_joint(arm_r, Basis.from_euler(ua_r), ek)
+		_ease_joint(fore_l, Basis.from_euler(Vector3(fa_l, 0, 0)), ek)
+		_ease_joint(fore_r, Basis.from_euler(Vector3(fa_r, 0, 0)), ek)
 		if bat_rig != null:
-			bat_rig.rotation = Vector3(0, 0, 0.5)
+			_bat_in_hand(Vector3(0.1, 0.5, 0.85))
+		if hands.size() == 3 and _act_t < 0.0 and _dive_t < 0.0 and _swing_t < 0.0 and _gather_t < 0.0:
+			_hands_to(hands[0], hands[1], hands[2])
 		if _reach_w > 0.01 and role != Role.BATTER and role != Role.UMPIRE:
 			_apply_reach()
 	# keep the lowest foot on the ground
-	var reach := maxf(_leg_reach(leg_l, shin_l), _leg_reach(leg_r, shin_r))
+	var reach := maxf(_leg_reach(leg_l, shin_l, foot_l), _leg_reach(leg_r, shin_r, foot_r))
 	var ground_y := reach - HIP_Y
+	if r * run > 0.0:
+		# running: both feet leave the ground between strides and the hips stay nearly level
+		var level := -0.055 + 0.03 * cos(_phase * 2.0)
+		ground_y = lerpf(ground_y, maxf(ground_y, level), r * run)
 	if _dive_t >= 0.0:
-		ground_y = 0.0
+		ground_y = lerpf(ground_y, 0.0, clampf(absf(body_roll.x) + absf(body_roll.z), 0.0, 1.0))
 	body.position = Vector3(body_shift.x, ground_y + lift, body_shift.z)
 
 
@@ -1067,9 +1213,22 @@ func _striker_pose() -> bool:
 	return force_stance or (position.z < -6.0 and face_dir.z > 0.3)
 
 
-func _leg_reach(th: Node3D, sh: Node3D) -> float:
-	var foot := th.basis * (Vector3(0, -THIGH, 0) + sh.basis * Vector3(0, -SHIN, 0))
-	return -foot.y + 0.06
+## How far below the hip joint this leg's sole reaches (heel or toe, whichever is lower).
+func _leg_reach(th: Node3D, sh: Node3D, ft: Node3D) -> float:
+	var sb := sh.basis
+	var low := -INF
+	for z in [-0.09, 0.17]:
+		var p := th.basis * (Vector3(0, -THIGH, 0) + sb * (Vector3(0, -ANKLE, 0) + ft.basis * Vector3(0, -FOOT_H, z)))
+		low = maxf(low, -p.y)
+	return low + 0.06
+
+
+func _ease_joint(j: Node3D, goal: Basis, k: float) -> void:
+	var q := goal.get_rotation_quaternion()
+	if k < 1.0 and _pose_q.has(j):
+		q = (_pose_q[j] as Quaternion).slerp(q, k)
+	_pose_q[j] = q
+	j.quaternion = q
 
 
 # Bat directions (grip -> toe) in the figure frame: +Z towards the bowler,
@@ -1175,7 +1334,7 @@ func _pose_bat_dir(dir_fig: Vector3, face_fig: Vector3) -> void:
 			x = Vector3(1, 0, 0) - y * y.x
 	x = x.normalized()
 	var z := x.cross(y).normalized()
-	bat_rig.basis = Basis(x, y, z)
+	bat_rig.transform = Transform3D(Basis(x, y, z), BAT_RIG_POS)
 	_cur_bat_dir = dir_fig.normalized()
 	var grip := bat_rig.position + bat_rig.basis * Vector3(0, -GRIP_R, 0)
 	_aim_arm(arm_l, fore_l, grip + Vector3(0.0, 0.05, 0.0))
@@ -1184,6 +1343,7 @@ func _pose_bat_dir(dir_fig: Vector3, face_fig: Vector3) -> void:
 
 ## Bat in the vertical bowler-keeper plane of the chest; both arms reach the grip.
 func _pose_bat(theta: float, yaw: float) -> void:
+	bat_rig.position = BAT_RIG_POS
 	bat_rig.rotation = Vector3(0, yaw, theta)
 	_cur_bat_dir = (body.basis * hips.basis * chest.basis * bat_rig.basis * Vector3.DOWN).normalized()
 	var grip := bat_rig.position + bat_rig.basis * Vector3(0, -GRIP_R, 0)
@@ -1191,17 +1351,51 @@ func _pose_bat(theta: float, yaw: float) -> void:
 	_aim_arm(arm_r, fore_r, grip + Vector3(0.0, -0.06, 0.0))
 
 
+## Holds the bat in the right hand, the blade pointing along `dir_fig` (figure frame).
+func _bat_in_hand(dir_fig: Vector3) -> void:
+	var hand := arm_r.position + arm_r.basis * (Vector3(0, -UPPER, 0) + fore_r.basis * Vector3(0, -FORE, 0))
+	var y := -((body.basis * hips.basis * chest.basis).inverse() * dir_fig).normalized()
+	var x := (Vector3(1, 0, 0) - y * y.x).normalized()
+	var b := Basis(x, y, x.cross(y).normalized())
+	bat_rig.transform = Transform3D(b, hand + y * (GRIP_R + 0.04))
+
+
+## Running between the wickets: arms pump with the bat in one hand; `slide` 0..1 stretches it out
+## in front to ground it. `k` blends from the two-handed pose already set.
+func _pose_bat_carry(ua_l: Vector3, ua_r: Vector3, fa_l: float, fa_r: float, slide: float, k: float) -> void:
+	var from := [arm_l.quaternion, arm_r.quaternion, fore_l.quaternion, fore_r.quaternion]
+	var to := [Basis.from_euler(ua_l), Basis.from_euler(ua_r),
+		Basis.from_euler(Vector3(fa_l, 0, 0)), Basis.from_euler(Vector3(fa_r, 0, 0))]
+	var joints := [arm_l, arm_r, fore_l, fore_r]
+	for i in 4:
+		joints[i].scale = Vector3.ONE
+		joints[i].quaternion = (from[i] as Quaternion).slerp((to[i] as Basis).get_rotation_quaternion(), k)
+	var two_handed := bat_rig.transform
+	_bat_in_hand(Vector3(0.0, lerpf(-0.25 - 0.35 * ua_r.x, -0.5, slide), 0.9))
+	bat_rig.transform = two_handed.interpolate_with(bat_rig.transform, k)
+	_cur_bat_dir = (body.basis * hips.basis * chest.basis * bat_rig.basis * Vector3.DOWN).normalized()
+
+
+## Two-bone arm: puts the hand at `p` (chest space), the elbow bending down and outwards.
 func _aim_arm(ua: Node3D, fa: Node3D, p: Vector3) -> void:
 	var dir := p - ua.position
 	var d := dir.length()
 	if d < 0.01:
 		return
-	var y := -dir / d
-	var ref := Vector3(0, 0, 1)
-	if absf(y.dot(ref)) > 0.95:
-		ref = Vector3(1, 0, 0)
-	var x := ref.cross(y).normalized()
-	var z := x.cross(y).normalized()
-	var s := clampf(d / (UPPER + FORE), 0.55, 1.15)
-	ua.basis = Basis(x, y * s, z)
-	fa.rotation = Vector3.ZERO
+	dir /= d
+	# a little stretch hides the last few centimetres when the hands can't quite get there
+	var s := clampf(d / (UPPER + FORE), 1.0, 1.15)
+	var l := clampf(d / s, 0.12, UPPER + FORE - 0.002)
+	var pole := Vector3(0.55 * signf(ua.position.x), -0.7, -0.45)
+	pole = pole - dir * pole.dot(dir)
+	if pole.length() < 0.05:
+		pole = Vector3(0, 0, -1) - dir * -dir.z
+	pole = pole.normalized()
+	var ca := clampf((UPPER * UPPER + l * l - FORE * FORE) / (2.0 * UPPER * l), -1.0, 1.0)
+	var up_dir := dir * ca + pole * sqrt(1.0 - ca * ca)
+	# elbow hinge axis: turning the forearm by a negative angle about local x brings it to the target
+	var y := -up_dir
+	var x := dir.cross(pole).normalized()
+	ua.basis = Basis(x, y * s, x.cross(y).normalized())
+	var cb := clampf((UPPER * UPPER + FORE * FORE - l * l) / (2.0 * UPPER * FORE), -1.0, 1.0)
+	fa.rotation = Vector3(-(PI - acos(cb)), 0, 0)

@@ -2,8 +2,10 @@ extends Node3D
 ## Dev-only preview: lines up figures in various poses on the real ground and
 ## saves screenshots. Run:
 ## DISPLAY=:55 godot --path . --rendering-driver opengl3 --audio-driver Dummy res://scripts/match/visual/figure_preview.tscn -- --out=/tmp/fig
+## Options: --motion=run (film strip of one action), --delivery [--cam=x,y,z,lx,ly,lz,fov] (the delivery view).
 const FieldBuilder = preload("res://scripts/match/field_builder.gd")
 const Figure = preload("res://scripts/match/figure.gd")
+const CameraRig = preload("res://scripts/match/camera_rig.gd")
 const BallFx = preload("res://scripts/match/visual/ball_fx.gd")
 var ball: MeshInstance3D
 
@@ -20,6 +22,9 @@ func _ready() -> void:
 			out = a.substr(6)
 	DirAccess.make_dir_recursive_absolute(out)
 	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--motion="):
+			_motion_setup(a.substr(9))
+			return
 		if a == "--delivery":
 			_delivery_setup()
 			return
@@ -88,7 +93,7 @@ func _delivery_setup() -> void:
 	_dmode = true
 	var kx := 0.15
 	var nsx := 2.6
-	var ux := 0.9
+	var ux := 1.3
 	var spin := false
 	var tod := "day"
 	for a in OS.get_cmdline_user_args():
@@ -120,9 +125,26 @@ func _delivery_setup() -> void:
 		_dfig(Figure.Role.FIELDER, away, Color.WHITE, fp, Vector3(0, 0, -10) - fp).set_ready(true)
 	cam = Camera3D.new()
 	add_child(cam)
-	cam.position = Vector3(-0.3, 7.0, 42.0)
-	cam.fov = 10.8
-	cam.look_at(Vector3(0.1, 0.6, -4.0))
+	cam.position = CameraRig.BOWL_POS
+	cam.fov = CameraRig.BOWL_FOV
+	cam.look_at(CameraRig.BOWL_LOOK)
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--cam="):   # try other framings: position, look-at point, field of view
+			var c := a.substr(6).split_floats(",")
+			cam.position = Vector3(c[0], c[1], c[2])
+			cam.fov = c[6]
+			cam.look_at(Vector3(c[3], c[4], c[5]))
+	ball = MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.08
+	sm.height = 0.16
+	ball.mesh = sm
+	ball.material_override = Figure.mat(Color(0.75, 0.05, 0.08))
+	add_child(ball)
+	ball.position = Vector3(0.0, 1.2, 0.0)
+	var fx := BallFx.new()
+	fx.ball = ball
+	add_child(fx)
 	if "--dwide" in OS.get_cmdline_user_args():   # whole ground incl. the floodlight towers
 		cam.position = Vector3(30.0, 28.0, 75.0)
 		cam.fov = 60
@@ -158,7 +180,59 @@ func _delivery_process(delta: float) -> void:
 			get_tree().quit()
 
 
+# ---------------------------------------------------------------- --motion=
+# Film strip of one action, side-on, 12 frames 1/15 s apart (run with --fixed-fps 60):
+# walk, jog, run, bat_run, stop, throw, dive, celebrate, pickup.
+var _motion := ""
+var _strip: Image
+var _mt := 0.0
+
+
+func _motion_setup(kind: String) -> void:
+	_motion = kind
+	FieldBuilder.build(self)
+	var bat := kind == "bat_run"
+	var f := _dfig(Figure.Role.BATTER if bat else Figure.Role.FIELDER, Color(0.12, 0.27, 0.62) if bat else Color(0.70, 0.12, 0.14),
+		Color(0.95, 0.8, 0.2) if bat else Color.WHITE, Vector3(-8, 0, 25), Vector3(1, 0, 0))
+	f.speed = {"walk": 1.4, "jog": 3.2}.get(kind, 6.5)
+	if kind in ["walk", "jog", "run", "bat_run", "stop"]:
+		f.set_target(f.position + Vector3(6.5 if kind in ["bat_run", "stop"] else 40.0, 0, 0))
+	figs = [f]
+	cam = Camera3D.new()
+	add_child(cam)
+	cam.fov = 26
+
+
+func _motion_process(delta: float) -> void:
+	_mt += delta
+	var f: Node3D = figs[0]
+	cam.position = Vector3(f.position.x, 1.5, f.position.z + 7.0)
+	cam.look_at(Vector3(f.position.x, 1.0, f.position.z))
+	if _mt >= 0.5 and _mt - delta < 0.5:
+		match _motion:
+			"throw": f.play_throw()
+			"dive": f.play_dive()
+			"celebrate": f.celebrate()
+			"pickup": f.play_pickup()
+	if _mt < 0.5 + shot / 15.0:
+		return
+	var i := shot
+	shot += 1
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	if _strip == null:
+		_strip = Image.create(6 * 200, 2 * 330, false, img.get_format())
+	_strip.blit_rect(img, Rect2i(220, 20, 200, 330), Vector2i((i % 6) * 200, (i / 6) * 330))
+	if i == 11:
+		_strip.save_png("%s/motion_%s.png" % [out, _motion])
+		get_tree().quit()
+
+
 func _process(delta: float) -> void:
+	if _motion != "":
+		if shot < 12:
+			_motion_process(delta)
+		return
 	if _dmode:
 		_delivery_process(delta)
 		return

@@ -23,7 +23,8 @@ const PAD_X_MIN := -0.12
 const PAD_X_MAX := 0.45
 const RUN_LEN := BP.CREASE_Z * 2.0
 const NS_X := 2.6      # non-striker's waiting spot (+X, away from the bowler and the delivery view's centre)
-const UMP_X := 0.9     # bowler's-end umpire
+const WALK_IN := 1.8    # metres the outfielders walk in as the bowler runs up
+const UMP_X := 1.3     # bowler's-end umpire
 const THROW_SPEED := 27.0
 const FIELD_HOLD := 0.5         # a CPU fielder gathers, sets and throws in this long
 const SAFE_REACH := 0.75        # a running batter is home once the bat (stretched out ahead) is over the crease
@@ -514,8 +515,8 @@ func _reset_for_ball() -> void:
 			k += 1
 			home = _slot_home(slot)
 			fd["pos_name"] = slot[0]
-			f.position = home
-			f.set_target(home)
+			f.position = _walk_in_from(home)
+			f.set_target(f.position)
 			f.look_toward(Vector3(0, 0, -BP.STUMPS_Z))
 		fd["home"] = home
 		f.visible = true
@@ -731,6 +732,15 @@ func _place_marker() -> void:
 	marker.visible = true
 
 
+## Fielders away from the bat start a couple of metres deep and walk in to their spot with the bowler.
+func _walk_in_from(home: Vector3) -> Vector3:
+	var away := home - Vector3(0, 0, -BP.STUMPS_Z)
+	if away.length() < 18.0:
+		return home
+	var p := home + away.normalized() * WALK_IN
+	return p if Vector2(p.x, p.z).length() < BP.BOUNDARY - 1.0 else home
+
+
 func _start_runup() -> void:
 	var f: Figure = fielders[bowler_i]
 	var crease_spot := Vector3(-0.55, 0, BP.CREASE_Z + 0.3)
@@ -743,10 +753,15 @@ func _start_runup() -> void:
 		hud.set_prompts([Controls.prompt("action_main", "Stop the meter in the green")])
 	for i in fielders.size():
 		if i != bowler_i:
-			if i != keeper_i and not fielders[i].arrived(0.5):
-				# Still jogging to a new field preset spot when the bowler set off: be in place for the ball.
-				fielders[i].position = fielder_data[i]["home"]
-				fielders[i].set_target(fielder_data[i]["home"])
+			if i != keeper_i:
+				var home: Vector3 = fielder_data[i]["home"]
+				var off: float = fielders[i].position.distance_to(home)
+				if off > WALK_IN + 0.3:
+					# Still jogging to a new field preset spot when the bowler set off: be in place for the ball.
+					fielders[i].position = home
+				elif off > 0.1:
+					fielders[i].speed = off / (runup_time * 0.9)   # walk in with the bowler
+				fielders[i].set_target(home)
 			fielders[i].look_toward(Vector3(0, 0, -BP.STUMPS_Z))
 			fielders[i].set_ready(true)
 	_set_state(S.RUNUP)
@@ -2159,7 +2174,7 @@ func _keeper_surname() -> String:
 
 func _shadow_at(p: Vector3) -> void:
 	ball_shadow.position = Vector3(p.x, 0.03, p.z)
-	var s := clampf(1.0 - p.y / 20.0, 0.4, 1.0)
+	var s := clampf(1.0 - p.y / 20.0, 0.4, 1.0) * ball_mesh.scale.x
 	ball_shadow.scale = Vector3(s, 1, s)
 
 

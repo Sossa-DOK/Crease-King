@@ -91,6 +91,70 @@ func block(size: Vector3, base: Vector3, yaw: float, col: Color, top_col = null)
 	box(size, Vector3(0, size.y * 0.5, 0), col, Basis(Vector3.UP, yaw), base, true, top_col)
 
 
+## Smooth-shaded tube through `rings` (bottom to top or top to bottom), for limbs, torsos and
+## heads. Each ring is [centre: Vector3, half width x, half depth z, colour]. Two rings at the same
+## place with different colours make a hard colour edge. `square` 0 = oval .. 1 = nearly a box.
+func loft(rings: Array, sides: int = 8, square: float = 0.0) -> void:
+	var n := rings.size()
+	var ex := lerpf(1.0, 0.45, square)
+	var pts := []
+	var nrm := []
+	for i in n:
+		var r: Array = rings[i]
+		var lo: Array = rings[maxi(i - 1, 0)]
+		var hi: Array = rings[mini(i + 1, n - 1)]
+		var c: Vector3 = r[0]
+		var dy: float = (hi[0] as Vector3).y - (lo[0] as Vector3).y
+		var dr: float = (hi[1] + hi[2] - lo[1] - lo[2]) * 0.5
+		var slope := 0.0 if absf(dy) < 0.0001 else clampf(-dr / dy, -3.0, 3.0)
+		var row := []
+		var nrow := []
+		for j in sides:
+			var a := TAU * (j + 0.5) / sides
+			var ca := signf(cos(a)) * pow(absf(cos(a)), ex)
+			var sa := signf(sin(a)) * pow(absf(sin(a)), ex)
+			row.append(c + Vector3(ca * r[1], 0, sa * r[2]))
+			nrow.append(Vector3(cos(a) * maxf(r[2], 0.001), 0, sin(a) * maxf(r[1], 0.001)).normalized() + Vector3(0, slope, 0))
+			nrow[j] = nrow[j].normalized()
+		pts.append(row)
+		nrm.append(nrow)
+	var up: float = signf((rings[n - 1][0] as Vector3).y - (rings[0][0] as Vector3).y)
+	for i in n - 1:
+		if (rings[i][0] as Vector3).is_equal_approx(rings[i + 1][0]) and is_equal_approx(rings[i][1], rings[i + 1][1]):
+			continue   # colour edge
+		for j in sides:
+			var k := (j + 1) % sides
+			var quad_v := [[i, j], [i + 1, j], [i + 1, k], [i, j], [i + 1, k], [i, k]]
+			if up > 0.0:
+				quad_v = [[i, j], [i + 1, k], [i + 1, j], [i, j], [i, k], [i + 1, k]]
+			for e in quad_v:
+				st.set_normal(nrm[e[0]][e[1]])
+				st.set_color(rings[e[0]][3])
+				st.add_vertex(pts[e[0]][e[1]])
+	# caps
+	for e in [[0, -up], [n - 1, up]]:
+		var row: Array = pts[e[0]]
+		st.set_normal(Vector3(0, e[1], 0))
+		st.set_color(rings[e[0]][3])
+		for j in range(1, sides - 1):
+			var tri_v := [row[0], row[j], row[j + 1]] if e[1] < 0.0 else [row[0], row[j + 1], row[j]]
+			for v in tri_v:
+				st.add_vertex(v)
+	count += 1
+
+
+## Smooth ellipsoid, or a slice of one: `from`/`to` are heights from -1 (bottom) to 1 (top).
+func blob(c: Vector3, radii: Vector3, col: Color, from: float = -1.0, to: float = 1.0, sides: int = 8, steps: int = 5) -> void:
+	var rings := []
+	var a0 := asin(from)
+	var a1 := asin(to)
+	for i in steps + 1:
+		var a := lerpf(a0, a1, float(i) / steps)
+		var r := maxf(cos(a), 0.02)
+		rings.append([c + Vector3(0, sin(a) * radii.y, 0), radii.x * r, radii.z * r, col])
+	loft(rings, sides)
+
+
 func commit(m: Material = null) -> ArrayMesh:
 	var mesh := st.commit()
 	if m != null and mesh.get_surface_count() > 0:
