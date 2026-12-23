@@ -126,8 +126,8 @@ func _notification(what: int) -> void:
 
 func ball_speed_scale() -> float:
 	if autotest:
-		return 0.85   # tests always use the default "Normal" speed
-	return [0.72, 0.85, 1.0][int(settings["ball_speed"])]
+		return 0.74   # tests always use the default "Normal" speed
+	return [0.62, 0.74, 0.9][int(settings["ball_speed"])]
 
 
 func load_settings() -> void:

@@ -8,6 +8,18 @@ const BP = preload("res://scripts/core/ball_physics.gd")
 const MISS_WINDOW := 0.17       # seconds either side of perfect
 const PERFECT := 0.022
 
+# A human's timing: seconds between the bat and the ball reaching the hitting point. The timing bar shows
+# exactly these zones, so what it says is what the shot was judged on.
+const HUMAN_WINDOW := [0.14, 0.12, 0.10]   # Easy / Normal / Hard: outside this the bat misses the ball
+const HUMAN_MIDDLE := 0.03                 # "PERFECT": out of the middle
+const HUMAN_GOOD := 0.06                   # "GOOD"
+const DEFEND_WINDOW := 1.25                # a block is easier to time than an attacking shot
+
+# Where each aim direction sends the ball (degrees, + = leg side). The eight keyboard directions go into the
+# gaps of the usual fields; they used to point straight at mid-off, cover and point.
+const AIM_IN := [0.0, 45.0, 90.0, 135.0, 180.0]
+const AIM_OUT := [0.0, 36.0, 74.0, 120.0, 163.0]
+
 
 ## ctx keys:
 ##  shot: "attack" | "defend" | "leave"
@@ -20,12 +32,13 @@ const PERFECT := 0.022
 ##  deviation: lateral m/s the ball took off the pitch (spin/seam)
 ##  skill: 0-100 batting skill
 ##  rng: RandomNumberGenerator
-##  window_k: timing-window multiplier (wider for humans on Easy/Normal), default 1
-##  assist: 0..1 multiplier on edges / uppish mistimes (human batting on Easy/Normal), default 1
+##  assist: 0..1 multiplier on uppish mistimes (human batting on Easy/Normal), default 1
+##  human: true when a player timed it: judged on HUMAN_WINDOW, with much less luck than the CPU's model
+##  difficulty: 0..2, used with human
 ##  left: true for a left-handed batter. Ball, angle and the returned velocity stay in match coordinates
 ##        (+X = a right-hander's leg side); the shot is worked out in a right-hander's terms and mirrored.
 ## Returns {"contact": bool, "kind": String, "vel": Vector3, "quality": float,
-##          "angle": float, "played_on": bool}
+##          "angle": float, "played_on": bool} plus "why" (String) when the shot did not suit the ball.
 static func resolve(ctx: Dictionary) -> Dictionary:
 	if ctx.get("left", false):
 		var m := ctx.duplicate()
@@ -50,7 +63,10 @@ static func resolve(ctx: Dictionary) -> Dictionary:
 	var skill: float = ctx.get("skill", 50)
 	var loft: bool = ctx.get("loft", false)
 	var length: float = ctx.get("length", 5.0)
-	var window := MISS_WINDOW * (1.25 if shot == "defend" else 1.0) * float(ctx.get("window_k", 1.0))
+	var human: bool = ctx.get("human", false)
+	var window := MISS_WINDOW * (DEFEND_WINDOW if shot == "defend" else 1.0)
+	if human:
+		window = human_window(int(ctx.get("difficulty", 1)), shot)
 	# Out of reach or completely mistimed: a play-and-miss.
 	if absf(delta) > window or ball.x < -1.05 or ball.x > 0.95 or ball.y > 2.05:
 		out["kind"] = "miss"
@@ -60,6 +76,10 @@ static func resolve(ctx: Dictionary) -> Dictionary:
 	# Forgiving near the sweet spot, falling away quickly towards the edge of the window.
 	var tq := 1.0 - pow(clampf((absf(delta) - PERFECT) / (window - PERFECT), 0.0, 1.0), 1.4)
 	var sk := 0.72 + 0.28 * skill / 100.0
+	if human:
+		# Timing decides it: full marks anywhere in the PERFECT zone, down to a feeble mishit at the edge.
+		tq = 1.0 - 0.8 * pow(clampf((absf(delta) - HUMAN_MIDDLE) / (window - HUMAN_MIDDLE), 0.0, 1.0), 1.1)
+		sk = 0.86 + 0.14 * skill / 100.0
 	var diff := 1.0
 	if length < 0.0:
 		diff *= 1.06                       # full toss
@@ -80,14 +100,18 @@ static func resolve(ctx: Dictionary) -> Dictionary:
 		angle = auto_angle(shot, ball, length, rng)
 	if ball.y > 1.35 and absf(angle) < 60.0 and shot == "attack":
 		diff *= 0.75                       # driving a bouncer
+		out["why"] = "Too short to drive"
 	if ball.x < -0.35 and angle > 35.0:
 		diff *= 0.74                       # across the line to the leg side
+		out["why"] = "Across the line"
 	elif ball.x > 0.2 and angle < -35.0:
 		diff *= 0.8                        # forcing a leg-stump ball through off
+		out["why"] = "No room outside off"
 	if absf(ctx.get("deviation", 0.0)) > 1.0:
 		diff *= 0.93
 	if loft and length >= 0.0 and length < 1.8:
 		diff *= 0.75                       # lofting a yorker
+		out["why"] = "Too full to loft"
 	var q := clampf(tq * sk * diff, 0.0, 1.0)
 	if shot == "defend":
 		q = clampf(q * 1.25, 0.0, 1.0)
@@ -101,8 +125,10 @@ static func resolve(ctx: Dictionary) -> Dictionary:
 		p_edge = clampf(0.015 + (0.5 - q) * 0.8, 0.015, 0.35)
 	else:
 		p_edge = clampf(0.025 + (0.68 - q) * 0.95, 0.025, 0.55)
+	if human:
+		# Middle a sensible shot and it never nicks; nicks come from bad timing or the wrong shot.
+		p_edge = clampf((0.5 - q) * 1.3, 0.0, 0.5) * (0.5 if shot == "defend" else 1.0)
 	var assist: float = ctx.get("assist", 1.0)
-	p_edge *= assist
 	var incoming := Vector2(bvel.x, bvel.z).length()
 	if rng.randf() < p_edge:
 		var top := (ball.y > 1.15 or loft) and rng.randf() < 0.55 and shot != "defend"
@@ -129,8 +155,13 @@ static func resolve(ctx: Dictionary) -> Dictionary:
 
 	# --- Clean contact ---
 	out["kind"] = "clean"
-	angle -= delta * 210.0               # early = pulled to leg, late = steered to off
-	angle += rng.randfn(0.0, (1.0 - q) * 15.0 + 2.0)
+	if human:
+		# Inside the PERFECT zone it goes where it was aimed.
+		angle -= signf(delta) * maxf(0.0, absf(delta) - HUMAN_MIDDLE) * 260.0
+		angle += rng.randfn(0.0, (1.0 - q) * 8.0 + 1.0)
+	else:
+		angle -= delta * 210.0               # early = pulled to leg, late = steered to off
+		angle += rng.randfn(0.0, (1.0 - q) * 15.0 + 2.0)
 	var speed := 0.0
 	var launch := 0.0
 	var power := 0.86 + 0.24 * skill / 100.0
@@ -190,8 +221,44 @@ static func auto_angle(shot: String, ball: Vector3, length: float, rng: RandomNu
 	return (-1.0 if rng.randf() < 0.55 else 1.0) * rng.randf_range(6.0, 28.0)
 
 
-## Converts the stick to a field angle, or NAN when the stick is centred.
-static func angle_from_aim(aim: Vector2) -> float:
+## Converts the stick to a field angle, or NAN when the stick is centred (see AIM_IN / AIM_OUT).
+## behind: which side straight down goes (+1 = towards +X, -1 = towards -X).
+static func angle_from_aim(aim: Vector2, behind: float = 1.0) -> float:
 	if aim.length() < 0.3:
 		return NAN
-	return rad_to_deg(atan2(aim.x, aim.y))
+	var a := rad_to_deg(atan2(aim.x, aim.y))
+	var side := signf(a)
+	a = absf(a)
+	if a > 170.0:
+		side = signf(behind)
+	for i in range(1, AIM_IN.size()):
+		if a <= AIM_IN[i]:
+			return side * remap(a, AIM_IN[i - 1], AIM_IN[i], AIM_OUT[i - 1], AIM_OUT[i])
+	return side * AIM_OUT[AIM_OUT.size() - 1]
+
+
+## Seconds either side of ideal in which a player's shot still touches the ball.
+static func human_window(difficulty: int, shot: String) -> float:
+	return HUMAN_WINDOW[clampi(difficulty, 0, 2)] * (DEFEND_WINDOW if shot == "defend" else 1.0)
+
+
+## The usual name of a shot. angle: degrees with + = the batter's leg side; ball_y: height at contact.
+static func shot_name(shot: String, loft: bool, angle: float, ball_y: float) -> String:
+	if shot == "defend":
+		return "Block"
+	if is_nan(angle):
+		angle = 0.0
+	var a := absf(angle)
+	var short := ball_y > 0.8
+	var n := ""
+	if a < 14.0:
+		n = "Straight drive"
+	elif a < 55.0:
+		n = "On drive" if angle > 0.0 else "Cover drive"
+	elif a < 100.0:
+		n = ("Pull" if short else "Flick") if angle > 0.0 else ("Cut" if short else "Square drive")
+	elif a < 140.0:
+		n = ("Hook" if short else "Sweep") if angle > 0.0 else "Late cut"
+	else:
+		n = "Leg glance" if angle > 0.0 else "Late cut"
+	return "Lofted " + n.to_lower() if loft else n
