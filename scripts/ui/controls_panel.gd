@@ -17,6 +17,7 @@ const ROWS := [
 	["BOWLING", ""],
 	["Move line & length marker", "aim"],
 	["Change delivery", "prev_option/next_option"],
+	["Over / round the wicket", "run"],
 	["Run in, then stop the meter", "action_main"],
 	["Change the field (before the ball)", "action_alt"],
 	["FIELDING", ""],
@@ -101,7 +102,7 @@ func _ready() -> void:
 	var g := GridContainer.new()
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 12)
-	g.add_theme_constant_override("v_separation", 0)
+	g.add_theme_constant_override("v_separation", -1)
 	v.add_child(g)
 	g.add_child(UI.label("", 9))
 	g.add_child(UI.label("KEYBOARD", 9, UI.CYAN))

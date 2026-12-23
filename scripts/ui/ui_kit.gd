@@ -109,17 +109,11 @@ static func pips(v: int, n: int = 10) -> String:
 	return "|".repeat(k) + ".".repeat(n - k)
 
 
-static func style_name(s: String) -> String:
-	match s:
-		"pace":
-			return "Fast"
-		"medium":
-			return "Medium"
-		"off_spin":
-			return "Off spin"
-		"leg_spin":
-			return "Leg spin"
-	return "-"
+static func style_name(s: String, left_arm: bool = false) -> String:
+	var n: String = {"pace": "Fast", "medium": "Medium", "off_spin": "Off spin", "leg_spin": "Leg spin"}.get(s, "-")
+	if left_arm:   # (la) = left-arm, like (lh) for left-handed batters
+		n = {"off_spin": "Spin", "leg_spin": "Wrist spin"}.get(s, n) + " (la)"
+	return n
 
 
 ## A theme for menus: buttons with a highlighted focus state for pad/keyboard.

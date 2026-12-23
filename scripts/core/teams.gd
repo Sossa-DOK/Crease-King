@@ -1,9 +1,10 @@
 extends RefCounted
 ## Fictional teams and players. Every name here is invented for this game.
-## Player fields: name, bat (0-100), bowl (0-100), style, keeper, LH (bats left-handed).
+## Player fields: name, bat (0-100), bowl (0-100), style, keeper, LH (bats left-handed), LA (bowls left-arm).
 ## style: "pace", "medium", "off_spin", "leg_spin" or "" (does not bowl).
 
 const LH := true   # sixth player field: bats left-handed
+const LA := true   # seventh player field: bowls left-arm
 
 const TEAMS := [
 	{
@@ -12,8 +13,8 @@ const TEAMS := [
 		"players": [
 			["Tobin Varga", 78, 5, ""], ["Ellis Rathmore", 74, 10, "", false, LH], ["Corin Faulds", 82, 20, "medium"],
 			["Jory Pellam", 71, 35, "off_spin"], ["Bram Okonde", 68, 40, "medium", false, LH], ["Wes Thandry", 64, 5, "", true],
-			["Niall Corrabee", 50, 62, "leg_spin"], ["Dev Marchetti", 38, 74, "pace", false, LH], ["Hollis Brand", 30, 77, "pace"],
-			["Ozzie Fenwright", 22, 72, "pace"], ["Lark Dunmoy", 15, 70, "off_spin", false, LH],
+			["Niall Corrabee", 50, 62, "leg_spin"], ["Dev Marchetti", 38, 74, "pace", false, LH, LA], ["Hollis Brand", 30, 77, "pace"],
+			["Ozzie Fenwright", 22, 72, "pace"], ["Lark Dunmoy", 15, 70, "off_spin", false, LH, LA],
 		],
 	},
 	{
@@ -22,8 +23,8 @@ const TEAMS := [
 		"players": [
 			["Rafe Ostergaard", 76, 5, "", false, LH], ["Mika Lenhart", 72, 15, ""], ["Sully Prendle", 80, 10, ""],
 			["Arlo Quennell", 73, 45, "medium"], ["Fen Ashworth", 66, 52, "off_spin", false, LH], ["Teo Brannock", 60, 5, "", true],
-			["Callum Viretti", 55, 60, "medium"], ["Ivo Stannard", 35, 78, "pace"], ["Gus Holloway", 28, 70, "leg_spin", false, LH],
-			["Rex Pindar", 20, 80, "pace"], ["Moss Callander", 12, 73, "pace"],
+			["Callum Viretti", 55, 60, "medium"], ["Ivo Stannard", 35, 78, "pace"], ["Gus Holloway", 28, 70, "leg_spin", false, LH, LA],
+			["Rex Pindar", 20, 80, "pace"], ["Moss Callander", 12, 73, "pace", false, false, LA],
 		],
 	},
 	{
@@ -32,8 +33,8 @@ const TEAMS := [
 		"players": [
 			["Inigo Barrabas", 75, 5, ""], ["Kit Merriwether", 70, 10, "", false, LH], ["Danno Valcourt", 77, 25, "medium"],
 			["Pim Escobedo", 79, 15, "", false, LH], ["Luis Arrandale", 62, 58, "leg_spin"], ["Ned Calloway", 58, 5, "", true],
-			["Remy Sotheran", 52, 66, "medium", false, LH], ["Jago Freel", 34, 75, "pace"], ["Abel Montrose", 30, 72, "off_spin"],
-			["Hugo Varnell", 18, 77, "pace"], ["Zac Dellamere", 14, 74, "pace", false, LH],
+			["Remy Sotheran", 52, 66, "medium", false, LH, LA], ["Jago Freel", 34, 75, "pace"], ["Abel Montrose", 30, 72, "off_spin"],
+			["Hugo Varnell", 18, 77, "pace"], ["Zac Dellamere", 14, 74, "pace", false, LH, LA],
 		],
 	},
 	{
@@ -42,7 +43,7 @@ const TEAMS := [
 		"players": [
 			["Garrick Thole", 73, 5, "", false, LH], ["Bertil Munro", 71, 10, ""], ["Stellan Pryce", 78, 30, "medium"],
 			["Oskar Whitlam", 70, 20, "", false, LH], ["Dunstan Ferro", 64, 60, "medium"], ["Piet Garland", 61, 5, "", true],
-			["Ham Ruddock", 48, 70, "pace"], ["Cyril Oakshott", 40, 64, "off_spin"], ["Vaughn Kettle", 26, 79, "pace", false, LH],
+			["Ham Ruddock", 48, 70, "pace"], ["Cyril Oakshott", 40, 64, "off_spin", false, false, LA], ["Vaughn Kettle", 26, 79, "pace", false, LH, LA],
 			["Lyle Brackwater", 20, 74, "pace"], ["Sven Tallis", 16, 71, "leg_spin"],
 		],
 	},
@@ -52,7 +53,7 @@ const TEAMS := [
 		"players": [
 			["Kobi Waratah", 77, 5, ""], ["Jed Cassowary", 69, 15, "", false, LH], ["Tully Brennock", 81, 15, "", false, LH],
 			["Mac Yandell", 72, 48, "medium"], ["Reuben Talgarth", 65, 55, "leg_spin"], ["Cody Bindoon", 59, 5, "", true, LH],
-			["Flynn Murrell", 51, 64, "medium"], ["Ash Pickersgill", 37, 76, "pace", false, LH], ["Benno Yarrow", 29, 71, "off_spin"],
+			["Flynn Murrell", 51, 64, "medium"], ["Ash Pickersgill", 37, 76, "pace", false, LH, LA], ["Benno Yarrow", 29, 71, "off_spin", false, false, LA],
 			["Darcy Lutwyche", 21, 78, "pace"], ["Rory Quambie", 13, 75, "pace"],
 		],
 	},
@@ -62,8 +63,8 @@ const TEAMS := [
 		"players": [
 			["Anton Duprez", 74, 5, "", false, LH], ["Thabo Renner", 73, 10, ""], ["Kobus Lindqvist", 79, 25, "medium"],
 			["Pieter Mabena-Lowe", 68, 30, ""], ["Werner Achterberg", 66, 60, "medium", false, LH], ["Lwazi Vosloo", 62, 5, "", true],
-			["Jannie Kruithof", 50, 68, "pace"], ["Sipho Dalmayne", 41, 63, "off_spin"], ["Ruan Coetsee-Hart", 27, 80, "pace"],
-			["Gerrit Oldenburg", 19, 74, "pace", false, LH], ["Mandla Strydom-Ross", 15, 70, "leg_spin"],
+			["Jannie Kruithof", 50, 68, "pace"], ["Sipho Dalmayne", 41, 63, "off_spin", false, false, LA], ["Ruan Coetsee-Hart", 27, 80, "pace"],
+			["Gerrit Oldenburg", 19, 74, "pace", false, LH, LA], ["Mandla Strydom-Ross", 15, 70, "leg_spin"],
 		],
 	},
 	{
@@ -73,7 +74,7 @@ const TEAMS := [
 			["Hemi Ruatoki", 75, 5, ""], ["Finn Albury", 70, 10, "", false, LH], ["Arapeta Whitcombe", 80, 20, "off_spin"],
 			["Tama Herewini-Shaw", 71, 35, "medium", false, LH], ["Ollie Brakenridge", 67, 50, "medium"], ["Josh Tapsell", 60, 5, "", true],
 			["Mitch Kereama", 54, 60, "leg_spin", false, LH], ["Wiremu Bollard", 33, 77, "pace"], ["Seb Parraway", 27, 79, "pace"],
-			["Rangi Henwood", 22, 73, "off_spin", false, LH], ["Corbin Wagstaffe", 15, 76, "pace"],
+			["Rangi Henwood", 22, 73, "off_spin", false, LH, LA], ["Corbin Wagstaffe", 15, 76, "pace", false, false, LA],
 		],
 	},
 	{
@@ -82,7 +83,7 @@ const TEAMS := [
 		"players": [
 			["Alastair Crumm", 72, 5, ""], ["Barnaby Kitto", 74, 10, "", false, LH], ["Joss Penhallow", 77, 15, ""],
 			["Rupert Trevassa", 70, 40, "off_spin", false, LH], ["Ollie Polglaze", 63, 58, "medium"], ["Saul Tregear", 60, 5, "", true],
-			["Digby Nancarrow", 49, 66, "medium"], ["Tristan Bolitho", 36, 74, "pace", false, LH], ["Wilf Carnsew", 28, 69, "leg_spin"],
+			["Digby Nancarrow", 49, 66, "medium"], ["Tristan Bolitho", 36, 74, "pace", false, LH, LA], ["Wilf Carnsew", 28, 69, "leg_spin", false, false, LA],
 			["Perran Jago", 22, 76, "pace"], ["Morwen Treloar", 14, 73, "pace"],
 		],
 	},
@@ -97,6 +98,7 @@ static func get_team(i: int) -> Dictionary:
 		players.append({
 			"name": p[0], "bat": p[1], "bowl": p[2], "style": p[3],
 			"keeper": p.size() > 4 and p[4], "left": p.size() > 5 and p[5],
+			"left_arm": p.size() > 6 and p[6],
 		})
 	return {
 		"index": i, "name": src["name"], "short": src["short"],

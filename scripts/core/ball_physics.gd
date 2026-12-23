@@ -97,7 +97,8 @@ static func predict(state: Dictionary, max_time: float = 8.0, sample_dt: float =
 
 ## Builds the full path of a delivery from release until it passes the
 ## keeper. spec keys: release (Vector3), target (Vector3 bounce spot),
-## speed (m/s along the pitch), swing (lateral accel m/s^2, + = towards leg),
+## speed (m/s along the pitch), swing (lateral accel m/s^2, + = towards +X),
+## swing_from (0..1, share of the flight before the swing starts: late swing),
 ## deviation (lateral m/s added at bounce), bounce_e, keep (horizontal kept),
 ## end_z (where to stop, behind the stumps).
 ## Returns {"times": PackedFloat32Array, "points": PackedVector3Array,
@@ -113,7 +114,8 @@ static func delivery_path(spec: Dictionary) -> Dictionary:
 	var end_z: float = spec.get("end_z", -26.0)
 	var t1 := maxf(0.05, (rel.z - tgt.z) / speed)
 	var vy := (0.5 * G * t1 * t1 - (rel.y - R)) / t1
-	var vx := (tgt.x - rel.x - 0.5 * swing * t1 * t1) / t1
+	var t_swing := t1 * clampf(float(spec.get("swing_from", 0.0)), 0.0, 0.95)
+	var vx := (tgt.x - rel.x - 0.5 * swing * (t1 - t_swing) * (t1 - t_swing)) / t1
 	var pos := rel
 	var vel := Vector3(vx, vy, -speed)
 	var times := PackedFloat32Array()
@@ -126,7 +128,7 @@ static func delivery_path(spec: Dictionary) -> Dictionary:
 		times.append(t)
 		points.append(pos)
 		var prev := pos
-		var ax := swing if not bounced else swing * 0.25
+		var ax := swing * 0.15 if bounced else (swing if t >= t_swing else 0.0)
 		vel.x += ax * DT
 		vel.y -= G * DT
 		pos += vel * DT

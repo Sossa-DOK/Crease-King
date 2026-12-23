@@ -113,7 +113,7 @@ func _ball(early: float, aim: String, left: bool) -> float:
 	m._reset_for_ball()
 	m.del_choice = {"type": "Stock", "line": -0.15 * m.bat_side, "length": 5.0}
 	m.accuracy = 1.0
-	m._release("medium")
+	m._release()
 	var tc: float = m.path["t_contact"]
 	var press_at: float = tc + early - m.SWING_T
 	var pressed := -1.0
@@ -159,7 +159,7 @@ func _check_buttons() -> void:
 			m._reset_for_ball()
 			m.del_choice = {"type": "Stock", "line": -0.9 * m.bat_side, "length": 5.0}
 			m.accuracy = 1.0
-			m._release("medium")
+			m._release()
 			var press_at: float = m.path["t_contact"] + when
 			while m.t_del + FRAME < press_at and m.state == m.S.DELIVERY:
 				m._update_delivery(FRAME)

@@ -5,6 +5,7 @@ extends Node3D
 const BP = preload("res://scripts/core/ball_physics.gd")
 const Shot = preload("res://scripts/core/shot_model.gd")
 const AI = preload("res://scripts/core/ai.gd")
+const Del = preload("res://scripts/core/deliveries.gd")
 const Teams = preload("res://scripts/core/teams.gd")
 const FieldBuilder = preload("res://scripts/match/field_builder.gd")
 const Figure = preload("res://scripts/match/figure.gd")
@@ -84,6 +85,13 @@ var ball_fx: Node3D
 
 # --- delivery ---
 var del_choice := {}        # {"type", "line", "length"}
+var prof := {}              # Del.profile() of the bowler: arm, pace, action, deliveries
+var round_wkt := false      # bowling round the wicket
+var _human_round := false   # the human bowler's choice of side, kept for the over
+var _round_for := ""        # the bowler that choice belongs to
+var _recent := {}           # bowler index -> their last deliveries [{"type", "runs"}], for the CPU's plans
+var path_guide: MeshInstance3D   # bowling: where the chosen delivery goes after it pitches
+var _guide_key := []
 var type_idx := 0
 var mark_line := -0.15
 var mark_length := 5.5
@@ -238,6 +246,17 @@ func _make_markers() -> void:
 	marker.material_override = mm
 	marker.visible = false
 	add_child(marker)
+	path_guide = MeshInstance3D.new()
+	path_guide.mesh = ImmediateMesh.new()
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.vertex_color_use_as_albedo = true
+	pm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	path_guide.material_override = pm
+	path_guide.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	path_guide.visible = false
+	add_child(path_guide)
 	aim_line = MeshInstance3D.new()
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.12, 0.02, 7.0)
@@ -254,6 +273,9 @@ func _make_markers() -> void:
 # ---------------------------------------------------------------- setup
 
 func _setup_innings() -> void:
+	_recent = {}
+	_type_for = -1
+	_round_for = ""
 	inn = Game.cur()
 	bat_side = 1.0
 	for f in fielders:
@@ -451,7 +473,7 @@ func _open_bowler_choice() -> void:
 		var fig := ""
 		if card.size() > 0:
 			fig = "  %s-%d-%d" % [inn.overs_text(card["balls"]), card["runs"], card["wickets"]]
-		opts.append("%s  (%s %d)%s" % [p["name"], _style_label(p["style"]), p["bowl"], fig])
+		opts.append("%s  (%s %d)%s" % [p["name"], Del.style_label(p), p["bowl"], fig])
 		ids.append(i)
 	hud.show_choice("Choose your bowler", opts, func(k: int):
 		inn.set_bowler(ids[k])
@@ -481,20 +503,18 @@ func _first_button_in(n: Node) -> Button:
 	return null
 
 
-func _style_label(style: String) -> String:
-	return {"pace": "Fast", "medium": "Medium", "off_spin": "Off spin", "leg_spin": "Leg spin"}.get(style, "Part-time")
-
-
 func _reset_for_ball() -> void:
 	speed_scale = Game.ball_speed_scale()
 	var bowler_player: Dictionary = inn.bowler_player()
 	var style: String = bowler_player["style"]
 	var spin := AI.is_spin(style)
+	prof = Del.profile(bowler_player)
 	var field: Array = _field_layout(spin)
 	# The field, line of attack and stance all mirror when a left-hander takes strike.
 	bat_side = -1.0 if inn.striker_player().get("left", false) else 1.0
 	hud.set_striker_left(bat_side < 0.0)
 	_place_square_leg_umpire()
+	_choose_side()
 	# Assign fielders
 	var k := 0
 	bowler_i = inn.bowler
@@ -504,8 +524,11 @@ func _reset_for_ball() -> void:
 		fd["bowler"] = i == bowler_i
 		f.speed = fd["speed"]     # the bowler's run-up / follow-through speeds must not stick to them
 		var home := Vector3.ZERO
+		f.left_handed = i == bowler_i and prof["left_arm"]
 		if i == bowler_i:
-			home = Vector3(-0.75, 0, BP.STUMPS_Z + (9.5 if not spin else 4.0))
+			f.bowl_action = prof["action"]
+			f.bowl_spin = spin
+			home = _runup_start()
 			fd["pos_name"] = "Bowler"
 			f.set_target(home)
 			f.position = home
@@ -583,18 +606,26 @@ func _reset_for_ball() -> void:
 	outcome = {}
 	fielding_human_choice = 0
 	_throw_pref = 0
-	runup_time = 1.45 if not spin else 1.25   # spinners walk / jog in over a short approach
-	var types := AI.delivery_types(style)
-	type_idx = clampi(type_idx, 0, types.size() - 1)
+	# Spinners walk / jog in over a short approach; medium pacers come off a few paces less.
+	runup_time = 1.25 if spin else lerpf(1.3, 1.5, clampf((float(prof["runup"]) - 7.6) / 2.7, 0.0, 1.0))
+	var types: Array = prof["types"]
 	if Game.is_human_bowling() and not Game.autotest:
+		if _type_for != inn.bowler:
+			_type_for = inn.bowler
+			type_idx = 0      # a new bowler starts on their stock ball
+		type_idx = clampi(type_idx, 0, types.size() - 1)
 		mark_line = -0.15 * bat_side
-		mark_length = 4.5 if spin else 5.5
+		mark_length = Del.start_length(types[type_idx])
 		marker.visible = true
-	else:
-		del_choice = AI.choose_delivery(style, inn, rng)
-		if _sim_bowls():
-			del_choice = HumanSim.bowl_choice(types, spin, rng)
+	elif _sim_bowls():
+		del_choice = HumanSim.bowl_choice(types, spin, rng)
 		del_choice["line"] = float(del_choice["line"]) * bat_side
+	else:
+		del_choice = AI.choose_delivery(prof, inn, rng, {"left_bat": bat_side < 0.0, "round": round_wkt,
+			"bat": inn.striker_player()["bat"], "recent": _recent.get(inn.bowler, [])})
+	hud.hide_deliveries()
+	path_guide.visible = false
+	_guide_key = []
 	hud.hide_meter()
 	if inn.free_hit:
 		hud.show_banner("FREE HIT", Color(1, 0.6, 0.2), 1.2)
@@ -606,6 +637,43 @@ func _reset_for_ball() -> void:
 		hud.set_compass_visible(-1)
 	rig.cut()
 	_set_state(S.PRE_BALL)
+
+
+var _type_for := -1   # the bowler type_idx was last chosen for
+
+
+## Over or round the wicket for this ball. The human bowler's choice lasts until they change it or the bowler.
+func _choose_side() -> void:
+	if Game.is_human_bowling() and not Game.autotest:
+		if _round_for != str(inn.bowler):
+			_round_for = str(inn.bowler)
+			_human_round = false
+		round_wkt = _human_round
+	else:
+		round_wkt = AI.goes_round(prof, bat_side < 0.0, int(inn.legal_balls / 6.0), hash(inn.bowler_player()["name"]))
+	_place_bowlers_umpire()
+
+
+## The umpire stands on the far side of the stumps from the bowler's run-up.
+func _place_bowlers_umpire() -> void:
+	umpire.position = Vector3(-UMP_X * Del.body_side(prof, round_wkt), 0, BP.STUMPS_Z + 2.6)
+	umpire.set_target(umpire.position)
+	umpire.look_toward(Vector3(0, 0, -20))
+
+
+func _runup_start() -> Vector3:
+	return Vector3(0.75 * Del.body_side(prof, round_wkt), 0, BP.STUMPS_Z + float(prof["runup"]))
+
+
+## Human bowler switched between over and round the wicket: walk across to the new mark.
+func _switch_side() -> void:
+	_human_round = not _human_round
+	_choose_side()
+	var f: Figure = fielders[bowler_i]
+	f.position = _runup_start()
+	f.set_target(f.position)
+	f.look_toward(Vector3(0, 0, -10))
+	fielder_data[bowler_i]["home"] = f.position
 
 
 ## Field for this ball: the human bowler's preset, else the automatic one (spin / death overs / pace).
@@ -677,14 +745,14 @@ func _reset_stumps() -> void:
 
 func _update_pre_ball(delta: float) -> void:
 	_cam_bowler(delta)
-	var style: String = inn.bowler_player()["style"]
-	var types := AI.delivery_types(style)
+	var types: Array = prof["types"]
 	if Game.is_human_bowling() and not Game.autotest:
 		if Input.is_action_just_pressed("next_option"):
-			type_idx = (type_idx + 1) % types.size()
-			Sfx.play("blip")
+			_pick_type(type_idx + 1)
 		if Input.is_action_just_pressed("prev_option"):
-			type_idx = (type_idx - 1 + types.size()) % types.size()
+			_pick_type(type_idx - 1)
+		if Input.is_action_just_pressed("run") and hud.overlay_kind == "":
+			_switch_side()
 			Sfx.play("blip")
 		if Input.is_action_just_pressed("action_alt") and hud.overlay_kind == "":
 			field_preset = [2, 0, 1][field_preset]   # Balanced -> Attacking -> Defensive -> Balanced
@@ -694,7 +762,11 @@ func _update_pre_ball(delta: float) -> void:
 		mark_line = clampf((mark_line + aim.x * 1.4 * delta) * bat_side, -1.3, 1.0) * bat_side
 		mark_length = clampf(mark_length - aim.y * 6.0 * delta, -0.5, 11.0)
 		_place_marker()
-		hud.set_delivery_info("%s  -  %s" % [_style_label(style), types[type_idx]], _length_name(mark_length))
+		_update_path_guide(types[type_idx])
+		var names: Array = types.map(func(t: String) -> String: return Del.label(t, prof["left_arm"]))
+		hud.show_deliveries(Del.style_label(inn.bowler_player()), names, type_idx, "%s the wicket" % ["Round" if round_wkt else "Over"])
+		hud.set_delivery_info("%s  -  %s" % [names[type_idx], _length_name(mark_length)],
+			Del.note(prof, types[type_idx], bat_side < 0.0))
 		hud.set_prompts([Controls.prompt("aim", "Line & length"), Controls.prompt("options", "Delivery"),
 			Controls.prompt("action_alt", "Field: %s" % FIELD_PRESETS[field_preset]), Controls.prompt("action_main", "Bowl")])
 		if Input.is_action_just_pressed("action_main") and state_t > 0.2 and hud.overlay_kind == "":
@@ -707,10 +779,19 @@ func _update_pre_ball(delta: float) -> void:
 			_update_aim_guide()
 			_practice_swing()
 		hud.set_prompts(batting_prompts)
-		hud.set_delivery_info("%s  -  %s" % [inn.bowler_player()["name"], _style_label(style)], "")
+		hud.set_delivery_info("%s  -  %s" % [inn.bowler_player()["name"], Del.style_label(inn.bowler_player())],
+			"Round the wicket" if round_wkt else "Over the wicket")
 		var wait := 1.2 if not fast_forward else 0.15
 		if state_t > wait:
 			_start_runup()
+
+
+## Human bowler picked another delivery: the target jumps to a good length for it.
+func _pick_type(i: int) -> void:
+	var types: Array = prof["types"]
+	type_idx = posmod(i, types.size())
+	mark_length = Del.start_length(types[type_idx])
+	Sfx.play("blip")
 
 
 func _batting_prompts() -> Array:
@@ -734,11 +815,42 @@ func _length_name(l: float) -> String:
 
 func _place_marker() -> void:
 	var tz := -BP.STUMPS_Z + maxf(mark_length, 0.0)
-	var rel_x := -0.25
-	var rel_z := BP.CREASE_Z + 0.4
-	var x := lerpf(rel_x, mark_line, (rel_z - tz) / (rel_z + BP.STUMPS_Z))
-	marker.position = Vector3(x, 0.05, tz)
+	marker.position = Vector3(Del.pitch_x(Del.release_point(prof, round_wkt), mark_line, tz), 0.05, tz)
 	marker.visible = true
+
+
+## Draws the chosen delivery's path along the ground while a human lines it up: a faint curve through the air,
+## then a bright line from the pitch to the stumps showing which way it moves and how far.
+func _update_path_guide(type_name: String) -> void:
+	var key := [type_name, snappedf(mark_line, 0.005), snappedf(mark_length, 0.02), round_wkt, bat_side, inn.bowler]
+	path_guide.visible = true
+	if key == _guide_key:
+		return
+	_guide_key = key
+	var s := Del.build(prof, type_name, mark_line, mark_length, 0.9, speed_scale, null, bat_side < 0.0, round_wkt)
+	var p := BP.delivery_path(s)
+	var im: ImmediateMesh = path_guide.mesh
+	im.clear_surfaces()
+	im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var step := 0.06
+	var t := 0.0
+	var n := 0
+	var end_t: float = p["t_stumps"] if p["t_stumps"] > 0.0 else 1.0
+	while t < end_t - 0.005:
+		var pitched: bool = t >= float(p["t_bounce"]) and not s["full_toss"]
+		var next := t + step
+		if not pitched and next > float(p["t_bounce"]) and not s["full_toss"]:
+			next = float(p["t_bounce"])     # start the solid line exactly where it pitches
+		if pitched or n % 2 == 0:       # dashes in the air, a solid line off the pitch
+			var a := BP.path_at(p, t)
+			var b := BP.path_at(p, minf(next, end_t))
+			var w := 0.06 if pitched else 0.028
+			im.surface_set_color(Color(1.0, 0.45, 0.1, 0.95) if pitched else Color(1.0, 1.0, 0.8, 0.5))
+			for v in [[a, -w], [a, w], [b, w], [a, -w], [b, w], [b, -w]]:
+				im.surface_add_vertex(Vector3(v[0].x + v[1], 0.045, v[0].z))
+		n += 1
+		t = next
+	im.surface_end()
 
 
 ## Fielders away from the bat start a couple of metres deep and walk in to their spot with the bowler.
@@ -752,7 +864,9 @@ func _walk_in_from(home: Vector3) -> Vector3:
 
 func _start_runup() -> void:
 	var f: Figure = fielders[bowler_i]
-	var crease_spot := Vector3(-0.55, 0, BP.CREASE_Z + 0.3)
+	var crease_spot := Del.crease_spot(prof, round_wkt)
+	hud.hide_deliveries()
+	path_guide.visible = false
 	f.speed = maxf(2.5, f.position.distance_to(crease_spot) / runup_time)   # arrive at the crease on release
 	f.set_target(crease_spot)
 	if Game.is_human_bowling() and not Game.autotest:
@@ -778,8 +892,6 @@ func _start_runup() -> void:
 
 func _update_runup(delta: float) -> void:
 	_cam_bowler(delta)
-	var f: Figure = fielders[bowler_i]
-	var style: String = inn.bowler_player()["style"]
 	if meter_active:
 		meter_v += meter_dir * delta * 1.8
 		if meter_v >= 1.0:
@@ -809,13 +921,13 @@ func _update_runup(delta: float) -> void:
 				var bs: float = inn.bowler_player()["bowl"]
 				var diff_k: float = [0.8, 0.95, 1.1][Game.difficulty] if Game.is_human_batting() else 1.0
 				accuracy = clampf((0.55 + bs / 250.0) * diff_k + rng.randf_range(-0.15, 0.1), 0.2, 1.0)
-		_release(style)
+		_release()
 
 
-func _release(style: String) -> void:
-	var bowler_p: Dictionary = inn.bowler_player()
-	spec = AI.make_spec(style, del_choice["type"], bowler_p["bowl"], del_choice["line"],
-		del_choice["length"], accuracy, speed_scale, rng, bat_side < 0.0)
+func _release() -> void:
+	spec = Del.build(prof, del_choice["type"], del_choice["line"], del_choice["length"], accuracy, speed_scale, rng,
+		bat_side < 0.0, round_wkt)
+	spec["end_z"] = fielders[keeper_i].position.z + 0.5   # into the keeper's gloves
 	# Overstepping: rare, but likely when the meter was badly missed.
 	no_ball = (accuracy < 0.12 and rng.randf() < 0.6) or rng.randf() < 0.003
 	path = BP.delivery_path(spec)
@@ -838,12 +950,12 @@ func _release(style: String) -> void:
 	f.play_bowl()
 	batters[0].backlift(true)
 	f.speed = 4.0
-	f.set_target(Vector3(-2.2, 0, 5.5))   # follow through, peeling off the line of the ball
+	f.set_target(_follow_spot())   # follow through, peeling off the line of the ball
 	marker.visible = false
 	hud.hide_meter()
 	if Game.is_human_bowling() and not Game.autotest:
 		hud.set_prompts([])   # meter never stopped: clear its prompt at release too
-	hud.set_delivery_info("%s  %d km/h" % [spec["type"], int(spec["kmh"])], "")
+	hud.set_delivery_info("%s  %d km/h" % [Del.label(spec["type"], prof["left_arm"]), int(spec["kmh"])], "")
 	ball_mesh.visible = true
 	ball_shadow.visible = true
 	ball_mesh.position = path["points"][0]
@@ -870,6 +982,21 @@ func _release(style: String) -> void:
 	_set_state(S.DELIVERY)
 
 
+## Where the bowler ends up: off the pitch on their own side, inside the non-striker's running lane.
+func _follow_spot() -> Vector3:
+	return Vector3(-2.2, 0, 5.5) if Del.body_side(prof, round_wkt) < 0.0 else Vector3(1.5, 0, 4.4)
+
+
+## The keeper shuffles across to the ball's line once it has pitched.
+func _keeper_covers(delta: float) -> void:
+	if t_del < float(path["t_bounce"]) * 0.7:
+		return
+	var k: Figure = fielders[keeper_i]
+	var pts: PackedVector3Array = path["points"]
+	k.position.x = move_toward(k.position.x, clampf(pts[pts.size() - 1].x, -1.6, 1.6), 3.2 * delta)
+	k.set_target(k.position)
+
+
 ## What the computer batter sees, in a right-hander's terms (+x / + angle = the striker's leg side).
 func _ball_info() -> Dictionary:
 	var at: Vector3 = path.get("at_contact", path["points"][path["points"].size() - 1])
@@ -887,7 +1014,7 @@ func _fielder_angles() -> Array:
 			continue
 		var p: Vector3 = fielder_data[i]["home"] - origin
 		if i == bowler_i:
-			p = Vector3(-1.8, 0, 5.5) - origin   # the bowler in their follow-through
+			p = _follow_spot() * Vector3(0.82, 1, 1) - origin   # the bowler in their follow-through
 		out.append([rad_to_deg(atan2(p.x * bat_side, p.z)), Vector2(p.x, p.z).length()])
 	return out
 
@@ -901,6 +1028,7 @@ func _update_delivery(delta: float) -> void:
 	var pos := BP.path_at(path, t_del)
 	ball_mesh.position = pos
 	_shadow_at(pos)
+	_keeper_covers(delta)
 	if prev_t < path["t_bounce"] and t_del >= path["t_bounce"] and not spec["full_toss"]:
 		Sfx.play("bounce", -6.0)
 		_dust_at(path["bounce_point"])
@@ -1877,6 +2005,9 @@ func _finish_ball(o: Dictionary) -> void:
 	var runs: int = o.get("runs", 0)
 	var boundary: int = o.get("boundary", 0)
 	var wicket: Dictionary = o.get("wicket", {})
+	if not _recent.has(inn.bowler):
+		_recent[inn.bowler] = []
+	_recent[inn.bowler].append({"type": del_choice.get("type", ""), "runs": runs})
 	if Game.stats != null:
 		var so := o.duplicate()
 		if not shot_input.is_empty():
@@ -2057,6 +2188,8 @@ func _offer_sim_choice() -> void:
 func _abort_ball() -> void:
 	ball_mesh.visible = false
 	ball_shadow.visible = false
+	path_guide.visible = false
+	hud.hide_deliveries()
 	marker.visible = false
 	aim_line.visible = false
 	dust.visible = false

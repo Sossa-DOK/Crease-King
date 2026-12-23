@@ -117,6 +117,7 @@ run_test "autotest --wc 5 overs" 240 '^AUTOTEST RESULT: ' -- "$G" --headless --f
 run_test "wc_test" 400 '^WC TEST PASSED' -- "$G" --headless --path . res://tools/wc_test.tscn
 run_test "sim_test" 300 '^SIM TEST PASSED' -- "$G" --headless --path . res://tools/sim_test.tscn
 run_test "left_hand_test" 300 '^LEFT HAND TEST PASSED' -- "$G" --headless --path . res://tools/left_hand_test.tscn
+run_test "bowling_test" 300 '^BOWLING TEST PASSED' -- "$G" --headless --path . res://tools/bowling_test.tscn
 run_test "batting_feel_test" 300 '^BATTING FEEL TEST PASSED' -- "$G" --headless --path . res://tools/batting_feel_test.tscn
 run_test "nav_test" 400 'NAV TEST PASS' -- "$G" --headless --fixed-fps 30 --path . res://scenes/nav_test.tscn
 for side in 0 1 -1; do

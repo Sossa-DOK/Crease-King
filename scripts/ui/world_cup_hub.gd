@@ -153,7 +153,7 @@ func _refresh_new() -> void:
 		grid.add_child(UI.label(nm, 9))
 		grid.add_child(UI.label(UI.pips(int(p["bat"])), 8, UI.GOOD))
 		grid.add_child(UI.label(UI.pips(int(p["bowl"])) if p["style"] != "" else "", 8, UI.CYAN))
-		grid.add_child(UI.label(UI.style_name(p["style"]), 8, UI.DIM))
+		grid.add_child(UI.label(UI.style_name(p["style"], p.get("left_arm", false)), 8, UI.DIM))
 	right.add_child(grid)
 	right.add_child(UI.para("All player names are fictional.", 400, 8, UI.DIM))
 

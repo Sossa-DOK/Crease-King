@@ -46,7 +46,8 @@ static func pages() -> Array:
 		]],
 		["BOWLING", "bowl", [
 			"Move the target marker on the pitch with %s: left/right sets the line, up/down sets the length." % _k("aim"),
-			"%s cycles the delivery: seam and swing for quicks, breaks for spinners. The field swaps sides for a left-hander, and an off break turns away from them." % _k("options"),
+			"%s picks the delivery: six to ten of them for a front-line bowler. The orange line shows which way it moves. Mix them up: a batter who has just seen two outswingers is waiting for a third." % _k("options"),
+			"%s switches between over and round the wicket, which changes the angle. Swing always follows the batter; spin and cutters turn the bowler's way, so they go the other way to a left-hander." % _k("run"),
 			"Press %s to run in, then press it again to stop the meter before the bowler lets go. The meter swings right, then back." % _k("action_main"),
 			"The white line in the green is perfect. Yellow is a little loose; far left in the red is wild - wides and no-balls. Forget to press and the ball is loose.",
 			"Before you run in, %s changes the field: Attacking (catchers round the bat), Balanced, or Defensive (boundary riders out)." % _k("action_alt"),
