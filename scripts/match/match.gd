@@ -19,6 +19,12 @@ const BallFx = preload("res://scripts/match/visual/ball_fx.gd")
 enum S { INTRO, PRE_BALL, RUNUP, DELIVERY, IN_PLAY, DEAD, OVER_BREAK, INNINGS_BREAK, MATCH_OVER }
 
 const T_CLOSE_Z := -9.95        # last moment a shot can be played (ball at the pads)
+const SQUARE_LATER := 0.03
+const FALSE_START := 0.35       # a swing this early is taken back, and another can be played
+const SWING_T := 0.07           # a player's bat takes this long to come down: a perfect press is this early
+const LINE_UP_T := 0.26
+const AIM_GRACE := 0.2          # a direction let go this recently still counts for the shot
+const STRIKE_VIEW_T := 0.16     # the delivery view holds this long after the hit, so the strike is seen
 const LATE_WINDOW := 0.11       # max seconds after ideal contact a late shot still counts
 const PAD_X_MIN := -0.12
 const PAD_X_MAX := 0.45
@@ -577,7 +583,9 @@ func _reset_for_ball() -> void:
 	ai_shot = {}
 	contact_done = false
 	ball_passed = false
+	hud.radar_aim = NAN
 	_leave_anim = false
+	_lined_up = false
 	no_ball = false
 	accuracy = -1.0
 	meter_active = false
@@ -768,6 +776,7 @@ func _update_pre_ball(delta: float) -> void:
 		if Game.is_human_batting():
 			batting_prompts = _batting_prompts()
 			_update_aim_guide()
+			_practice_swing()
 		hud.set_prompts(batting_prompts)
 		hud.set_delivery_info("%s  -  %s" % [inn.bowler_player()["name"], Del.style_label(inn.bowler_player())],
 			"Round the wicket" if round_wkt else "Over the wicket")
@@ -785,8 +794,8 @@ func _pick_type(i: int) -> void:
 
 
 func _batting_prompts() -> Array:
-	return [Controls.prompt("aim", "Aim shot"), Controls.prompt("action_main", "Attack"),
-		Controls.prompt("loft", "Loft"), Controls.prompt("action_alt", "Defend")]
+	return [Controls.prompt("aim", "Aim"), Controls.prompt("shot_normal", "Normal"),
+		Controls.prompt("shot_loft", "Loft"), Controls.prompt("shot_defend", "Defend")]
 
 
 func _length_name(l: float) -> String:
@@ -885,6 +894,7 @@ func _update_runup(delta: float) -> void:
 			hud.set_prompts([])   # the "Stop the meter" prompt is done with
 	if Game.is_human_batting():
 		_update_aim_guide()
+		_practice_swing()
 		hud.set_prompts(_batting_prompts())
 	if state_t >= runup_time:
 		if accuracy < 0.0:
@@ -946,9 +956,14 @@ func _release() -> void:
 		if _sim_bats():
 			info["aggr"] = aggr
 			ai_shot = HumanSim.bat_shot(info, rng)
-			ai_shot["delta"] = float(ai_shot["delta"]) - _human_grace()
 		ai_shot["angle"] = float(ai_shot["angle"]) * bat_side   # (NAN = no direction stays NAN)
 		ai_shot["press_t"] = path["t_contact"] + ai_shot["delta"]
+	_aim_seen = Vector2.ZERO
+	_aim_seen_t = -9.0
+	# Easy / Normal: show where the ball will pitch, to help the player pick a shot. Hard: read it yourself.
+	if _human_bats_now() and Game.difficulty < 2 and not spec["full_toss"]:
+		marker.position = Vector3(path["bounce_point"].x, 0.05, path["bounce_point"].z)
+		marker.visible = true
 	_set_state(S.DELIVERY)
 
 
@@ -1002,6 +1017,7 @@ func _update_delivery(delta: float) -> void:
 	if prev_t < path["t_bounce"] and t_del >= path["t_bounce"] and not spec["full_toss"]:
 		Sfx.play("bounce", -6.0)
 		_dust_at(path["bounce_point"])
+		marker.visible = false
 	# Batting input
 	if Game.is_human_batting() and not Game.autotest:
 		_update_aim_guide()
@@ -1011,36 +1027,24 @@ func _update_delivery(delta: float) -> void:
 			if Input.is_action_just_pressed("run") and _run_buffer_t < 0.0:
 				_run_buffer_t = t_del
 				hud.set_prompts(["YES! Run called", Controls.prompt("send_back", "Cancel run")] + _batting_prompts())
-			elif Input.is_action_just_pressed("send_back") and _run_buffer_t >= 0.0:
+			elif Input.is_action_just_pressed("send_back") and _run_buffer_t >= 0.0 and _shot_button() == "":
 				_run_buffer_t = -1.0
 				hud.set_prompts(_batting_prompts())
-		# Latency/perception grace: the player judges the ball arriving at the batter, a touch after the
-		# ideal front-foot contact point, so a human press counts as slightly earlier than it was.
-		var t_press := t_del - _human_grace()
-		if shot_input.is_empty() and t_press <= t_close:
-			var aim: Vector2 = Controls.aim_vector()
-			if Input.is_action_just_pressed("action_main"):
-				shot_input = {"shot": "attack", "loft": Input.is_action_pressed("loft"),
-					"angle": Shot.angle_from_aim(aim), "press_t": t_press}
-				_play_swing_for(shot_input)
-				hud.set_compass_visible(0)
-			elif Input.is_action_just_pressed("action_alt"):
-				shot_input = {"shot": "defend", "loft": false, "angle": Shot.angle_from_aim(aim), "press_t": t_press}
-				_play_swing_for(shot_input)
-				hud.set_compass_visible(0)
-		elif shot_input.is_empty() and not contact_done and (Input.is_action_just_pressed("action_main") \
-				or Input.is_action_just_pressed("action_alt")):
-			# Pressed after the ball had already passed: tell the player they were late.
-			contact_done = true
-			shot_input = {"shot": "leave", "press_t": t_press}
-			batters[0].play_swing("attack", NAN, false, 0.07)   # a hurried, too-late swing
-			hud.show_timing(t_press - path["t_contact"], "miss")
+		_read_aim()
+		var button := _shot_button()
+		if button != "" and shot_input.is_empty() and not contact_done:
+			_player_swing(button)
+		elif not shot_input.is_empty() and not contact_done:
+			_aim_shot()      # the direction can still arrive while the bat is coming down
 	elif shot_input.is_empty() and not ai_shot.is_empty():
 		if ai_shot["shot"] != "leave" and t_del >= ai_shot["press_t"] - 0.12:
 			shot_input = ai_shot.duplicate()
 			_play_swing_for(shot_input)
 		elif ai_shot["shot"] == "leave":
 			shot_input = ai_shot.duplicate()
+	if not _lined_up and t_del >= path["t_contact"] - LINE_UP_T and path.has("at_contact"):
+		_lined_up = true
+		batters[0].line_up(path["at_contact"], LINE_UP_T)
 	# Computer leave: shoulder arms just before the ball arrives (no shot is resolved for a leave).
 	if not _leave_anim and not shot_input.is_empty() and shot_input["shot"] == "leave" and not contact_done \
 			and t_del >= path["t_contact"] - 0.3:
@@ -1049,16 +1053,15 @@ func _update_delivery(delta: float) -> void:
 	# Resolve the shot at contact time
 	if not contact_done and not shot_input.is_empty() and shot_input["shot"] != "leave":
 		var press_t: float = shot_input["press_t"]
-		var t_res := maxf(press_t, path["t_contact"])
-		if press_t <= t_close and t_del >= t_res:
+		var t_res: float = shot_input.get("t_res", maxf(press_t, path["t_contact"]))
+		if (press_t <= t_close or shot_input.has("t_res")) and t_del >= t_res:
 			contact_done = true
 			_resolve_shot(t_res, press_t - path["t_contact"])
-			return
-		if press_t > t_close:
+			if state != S.DELIVERY or not shot_input.has("t_res"):
+				return
+		elif press_t > t_close and not shot_input.has("t_res"):
 			contact_done = true   # too late: a play-and-miss
 			outcome["shot"] = {"kind": "late_miss", "contact": false}
-			if Game.is_human_batting() and not Game.autotest:
-				hud.show_timing(press_t - path["t_contact"], "miss")
 	if t_del >= t_close and not ball_passed:
 		ball_passed = true
 		aim_line.visible = false
@@ -1089,10 +1092,93 @@ func _update_delivery(delta: float) -> void:
 func _play_swing_for(si: Dictionary) -> void:
 	var press_t: float = si.get("press_t", t_del)
 	var ang: float = si.get("angle", NAN)
-	batters[0].play_swing(String(si["shot"]), ang, bool(si.get("loft", false)),
-		maxf(0.0, maxf(press_t, path["t_contact"]) - t_del))
+	var t_hit: float = si.get("t_res", maxf(press_t, path["t_contact"]))
+	# A swing that misses doesn't bend to find the ball: the bat goes through early or late.
+	var at = BP.path_at(path, t_hit) if si.get("reach", true) else null
+	batters[0].play_swing(String(si["shot"]), ang, bool(si.get("loft", false)), maxf(0.0, t_hit - t_del), at)
 
 
+var _aim_seen := Vector2.ZERO     # last direction the player held this ball, and when
+var _aim_seen_t := -9.0
+
+
+func _read_aim() -> void:
+	var aim: Vector2 = Controls.aim_vector()
+	if aim != Vector2.ZERO:
+		# Letting go of one key of a diagonal a moment before the other keeps the diagonal.
+		if not (t_del - _aim_seen_t < 0.06 and aim.length() <= 1.0 and _aim_seen.x != 0.0 and _aim_seen.y != 0.0 \
+				and (aim.x == 0.0 or aim.y == 0.0) and aim.dot(_aim_seen) > 0.5):
+			_aim_seen = aim
+			_aim_seen_t = t_del
+
+
+## The shot button pressed this frame: "normal", "loft", "defend" or "".
+func _shot_button() -> String:
+	for b in ["normal", "loft", "defend"]:
+		if Input.is_action_just_pressed("shot_" + b):
+			return b
+	return ""
+
+
+## Shot buttons before the ball is bowled play a practice swing, so a press is never met with nothing.
+func _practice_swing() -> void:
+	if not _human_bats_now() or hud.overlay_kind != "" or batters[0].is_busy():
+		return
+	var b := _shot_button()
+	if b != "":
+		batters[0].play_swing("defend" if b == "defend" else "attack", _aim_angle(Controls.aim_vector()), b == "loft", SWING_T)
+
+
+## Puts the direction the player is holding (or has only just let go) into the shot.
+func _aim_shot() -> void:
+	var aim := _aim_seen if t_del - _aim_seen_t <= AIM_GRACE else Vector2.ZERO
+	var a := _aim_angle(aim)
+	if not is_nan(a):
+		shot_input["angle"] = a
+	batters[0].steer_swing(shot_input["angle"], shot_input["loft"])
+
+
+func _aim_angle(aim: Vector2) -> float:
+	var behind := bat_side
+	if state == S.DELIVERY and path.has("at_contact") and path["at_contact"].x * bat_side < -0.3:
+		behind = -bat_side       # straight down to a wide ball is a late cut, otherwise a leg glance
+	return Shot.angle_from_aim(aim, behind)
+
+
+## The player pressed a shot button. The bat starts down now and arrives SWING_T later; "press_t" is that
+## arrival, which is what the timing is judged on. Every shot resolves after the press, never in the past.
+func _player_swing(button: String) -> void:
+	var kind := "defend" if button == "defend" else "attack"
+	var tc: float = path["t_contact"]
+	var arrive := t_del + SWING_T
+	if arrive < tc - FALSE_START:
+		# Much too soon: the batter has time to pick the bat up again and play properly.
+		if not batters[0].is_busy():
+			batters[0].play_swing(kind, _aim_angle(_aim_seen), button == "loft", SWING_T)
+			hud.show_timing(arrive - tc, "miss", Shot.human_window(Game.difficulty, kind))
+		return
+	var hits := absf(arrive - tc) <= Shot.human_window(Game.difficulty, kind)
+	shot_input = {"shot": kind, "loft": button == "loft", "angle": NAN, "press_t": arrive, "t_res": arrive, "reach": hits}
+	if hits:
+		# Early: met a little in front. Late: hurried, and met beside the body or even behind it.
+		shot_input["t_res"] = clampf(arrive, tc - 0.015, tc + 0.03)
+	_aim_shot()
+	if hits:
+		var square: bool = kind == "attack" and absf(shot_input["angle"]) > 55.0   # (NAN: false)
+		if square:
+			shot_input["t_res"] += SQUARE_LATER     # cuts and pulls are played level with the body
+		shot_input["t_res"] = minf(maxf(t_del + 0.02, shot_input["t_res"]), path["t_stumps"] - 0.01)
+	_play_swing_for(shot_input)
+	hud.set_compass_visible(0)
+	if not hits:
+		# Judge a miss straight away, so a late one is reported before the ball reaches the stumps or keeper.
+		contact_done = true
+		_resolve_shot(t_del, arrive - tc)
+		if ball_passed:
+			shot_input["shot"] = "leave"     # swung after it had gone: counts as leaving it alone
+
+
+var _lined_up := false        # the striker has started moving to the line of the ball
 var _leave_anim := false      # the computer batter's leave animation has been played this ball
 
 
@@ -1179,11 +1265,13 @@ func _resolve_shot(t_res: float, delta_t: float) -> void:
 		"skill": bat_p["bat"], "left": bat_side < 0.0, "rng": rng}
 	if Game.is_human_batting():
 		ctx["assist"] = [0.4, 0.5, 0.85][clampi(Game.difficulty, 0, 2)]   # kinder to humans on Easy/Normal
-		ctx["window_k"] = [1.4, 1.25, 1.05][clampi(Game.difficulty, 0, 2)]
+		ctx["human"] = true
+		ctx["difficulty"] = Game.difficulty
 	var res := Shot.resolve(ctx)
 	outcome["shot"] = res
 	if Game.is_human_batting() and not Game.autotest:
-		hud.show_timing(delta_t, res["kind"])
+		hud.show_timing(delta_t, res["kind"], Shot.human_window(Game.difficulty, shot_input["shot"]),
+			Shot.shot_name(ctx["shot"], ctx["loft"], float(ctx["angle"]) * bat_side, at.y), String(res.get("why", "")))
 	if not res["contact"]:
 		return   # play and miss: the delivery carries on to the stumps / keeper
 	aim_line.visible = false
@@ -1201,7 +1289,11 @@ func _resolve_shot(t_res: float, delta_t: float) -> void:
 			if shot_input["shot"] == "defend":
 				Sfx.play("block")
 			else:
-				Sfx.play("bat", 0.0, rng.randf_range(0.95, 1.08))
+				# You can hear the middle of the bat: a full crack, against a dull knock for a mishit.
+				var q: float = res["quality"]
+				Sfx.play("bat", lerpf(-9.0, 1.5, clampf((q - 0.3) / 0.5, 0.0, 1.0)), lerpf(0.8, 1.05, q))
+				if q > 0.75 and Game.is_human_batting():
+					rig.shake(0.08)
 		_:
 			Sfx.play("edge")
 	bstate = {"pos": at, "vel": res["vel"], "bounced": false}
@@ -1221,6 +1313,7 @@ func _begin_in_play() -> void:
 	for i in fielders.size():
 		fielders[i].set_ready(false)
 		fielders[i].speed = fielder_data[i]["speed"]   # bowler out of the follow-through jog
+	hud.radar_aim = NAN
 	hud.set_compass_visible(0 if Game.is_human_batting() else -1)
 	var sres: Dictionary = outcome.get("shot", {})
 	if airborne and shot_input.get("loft", false) and sres.get("kind", "") == "clean":
@@ -2173,10 +2266,6 @@ var _wicket_ball := false
 
 
 ## Seconds a human's batting press is moved earlier (see _update_delivery). Easy / Normal / Hard.
-func _human_grace() -> float:
-	return [0.05, 0.035, 0.02][clampi(Game.difficulty, 0, 2)]
-
-
 func _human_bats_now() -> bool:
 	return Game.is_human_batting() and not Game.autotest and Game.human_sim == ""
 
@@ -2306,12 +2395,9 @@ func _dust_at(p: Vector3) -> void:
 
 
 func _update_aim_guide() -> void:
-	if not Game.settings["show_aim_guide"] or not Game.is_human_batting():
-		aim_line.visible = false
-		return
-	var aim: Vector2 = Controls.aim_vector()
-	var a := Shot.angle_from_aim(aim)
-	if is_nan(a):
+	var a := _aim_angle(Controls.aim_vector()) if Game.is_human_batting() else NAN
+	hud.radar_aim = a
+	if is_nan(a) or not Game.settings["show_aim_guide"]:
 		aim_line.visible = false
 		return
 	var r := deg_to_rad(a)
@@ -2352,6 +2438,9 @@ func _cam_bowler(delta: float) -> void:
 
 
 func _cam_follow(delta: float, target: Vector3, _k: float) -> void:
+	if state == S.IN_PLAY and play_t < STRIKE_VIEW_T:
+		_cam_bowler(delta)
+		return
 	var focus := Vector3.INF
 	if state == S.IN_PLAY and chaser >= 0 and chaser < fielders.size() and holder < 0:
 		focus = fielders[chaser].position

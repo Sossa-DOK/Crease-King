@@ -4,6 +4,7 @@ extends CanvasLayer
 ## field radar, and the scorecard / choice / innings-break overlays.
 
 const UI = preload("res://scripts/ui/ui_kit.gd")
+const Shot = preload("res://scripts/core/shot_model.gd")
 const Scorecard = preload("res://scripts/ui/scorecard.gd")
 const Teams = preload("res://scripts/core/teams.gd")
 const HowTo = preload("res://scripts/ui/howto_panel.gd")
@@ -47,7 +48,11 @@ var timing_lbl: Label
 var timing_t := 0.0
 var _timing_delta := 0.0
 var _timing_col := Color.WHITE
+var _timing_window := 0.12
+var _timing_shot := ""
+var _timing_why := ""
 # Compass
+var radar_aim := NAN           # direction the player is aiming (match degrees), NAN = none
 var compass: Control
 var _striker_left := false      # left-hander on strike: OFF and LEG swap sides on the dial
 var compass_override := -1      # -1 auto, 0 hidden, 1 shown (see set_compass_visible)
@@ -215,10 +220,10 @@ func _build_timing() -> void:
 	# Top strip between the score box and the batters box (shared with the minor banners, which
 	# hide it): with the long-lens delivery camera the middle of the screen is the batter, the
 	# pitch and the ball's path, and a shot can leave the bat in any direction.
-	timing_root.offset_left = -70
-	timing_root.offset_right = 70
+	timing_root.offset_left = -80
+	timing_root.offset_right = 80
 	timing_root.offset_top = TIMING_Y
-	timing_root.offset_bottom = TIMING_Y + 34
+	timing_root.offset_bottom = TIMING_Y + 46
 	timing_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	timing_root.draw.connect(_draw_timing)
 	root.add_child(timing_root)
@@ -413,8 +418,8 @@ func tip_text(key: String) -> String:
 			return "Press %s again to stop the meter before the bowler lets go. The white line in the green is perfect." \
 				% _tk("action_main")
 		"bat":
-			return "Press %s as the ball reaches the bat. Aim with %s, %s to loft it, %s blocks." \
-				% [_tk("action_main"), _tk("aim"), _tk("loft"), _tk("action_alt")]
+			return "Swing just before the ball reaches the bat: %s normal, %s lofted, %s defends. Hold %s to aim." \
+				% [_tk("shot_normal"), _tk("shot_loft"), _tk("shot_defend"), _tk("aim")]
 		"run":
 			return "%s to run (again at the far end for another), %s to stop or send your partner back." \
 				% [_tk("run"), _tk("send_back")]
@@ -431,7 +436,7 @@ func _tip_for_prompts(items: Array) -> String:
 		return "bowl"
 	if all.contains("Stop the meter"):
 		return "meter"
-	if all.contains("Attack") and all.contains("Defend"):
+	if all.contains("Normal") and all.contains("Defend"):
 		return "bat"
 	if all.contains("] Run") and not bool(Game.settings.get("auto_run", false)):
 		return "run"
@@ -630,53 +635,61 @@ func show_banner(text: String, color: Color = UI.ACCENT, time: float = 1.6, sub:
 	banner_sub.add_theme_font_size_override("font_size", 9 if _banner_top else 10)
 
 
-func show_timing(delta: float, kind: String) -> void:
+## Timing verdict for the player's shot. delta: bat minus ball, in seconds (- = early). window: the largest
+## delta that still touches the ball. shot: its name; why: what made it the wrong shot for that ball, if anything.
+func show_timing(delta: float, kind: String, window: float = 0.12, shot: String = "", why: String = "") -> void:
 	var t := "PERFECT!"
 	var c := UI.GOOD
-	if absf(delta) > 0.17:
-		t = "TOO EARLY" if delta < 0 else "TOO LATE"
+	var side := "EARLY" if delta < 0.0 else "LATE"
+	if absf(delta) > window:
+		t = "TOO %s - MISSED" % side
 		c = UI.BAD
-	elif absf(delta) > 0.06:
-		t = "EARLY" if delta < 0 else "LATE"
+	elif kind == "miss":
+		t = "OUT OF REACH"
+		c = UI.BAD
+	elif absf(delta) > Shot.HUMAN_GOOD:
+		t = side
 		c = UI.ACCENT
-	elif absf(delta) > 0.025:
-		t = "GOOD"
+	elif absf(delta) > Shot.HUMAN_MIDDLE:
+		t = "GOOD - A BIT %s" % side
 		c = Color(0.7, 1.0, 0.7)
-	if kind == "miss":
-		# No contact: a mistimed miss reads TOO EARLY / TOO LATE in red, never plain "LATE".
-		if absf(delta) > 0.06:
-			t = "TOO EARLY" if delta < 0 else "TOO LATE"
-		t += " - MISSED"
-		c = UI.BAD
-	elif kind == "edge" or kind == "inside_edge" or kind == "top_edge":
+	if kind == "edge" or kind == "inside_edge" or kind == "top_edge":
 		t += " - EDGED"
+		c = UI.BAD
 	timing_lbl.text = t
 	timing_lbl.add_theme_color_override("font_color", c)
 	_timing_delta = delta
 	_timing_col = c
-	timing_t = 1.4
+	_timing_window = window
+	_timing_shot = shot
+	_timing_why = why
+	timing_t = 1.8
 	timing_root.visible = true
 	timing_root.queue_redraw()
 
 
 func _draw_timing() -> void:
-	# A strip from TOO EARLY (left) to TOO LATE (right) with a marker for this shot.
+	# A strip from too early (left) to too late (right) with a marker for this shot.
 	var w := timing_root.size.x
 	var y := 18.0
-	timing_root.draw_rect(Rect2(-6, -1, w + 12, 36), Color(0, 0, 0, 0.45))
-	var r := Rect2(0, y, w, 6)
-	timing_root.draw_rect(r.grow(1), Color(0, 0, 0, 0.75))
-	var zones := [[-0.2, -0.06, Color(0.75, 0.25, 0.2)], [-0.06, -0.025, Color(0.85, 0.7, 0.2)], [-0.025, 0.025, Color(0.25, 0.9, 0.35)],
-		[0.025, 0.06, Color(0.85, 0.7, 0.2)], [0.06, 0.2, Color(0.75, 0.25, 0.2)]]
-	for z in zones:
-		var x0: float = (z[0] + 0.2) / 0.4 * w
-		var x1: float = (z[1] + 0.2) / 0.4 * w
-		timing_root.draw_rect(Rect2(x0, y + 1, x1 - x0, 4), z[2])
-	var mx := (clampf(_timing_delta, -0.2, 0.2) + 0.2) / 0.4 * w
+	timing_root.draw_rect(Rect2(-6, -1, w + 12, 48), Color(0, 0, 0, 0.55))
+	timing_root.draw_rect(Rect2(-1, y - 1, w + 2, 8), Color(0, 0, 0, 0.75))
+	var span := maxf(0.2, _timing_window * 1.3)
+	var red := Color(0.75, 0.25, 0.2)
+	var amber := Color(0.85, 0.7, 0.2)
+	var green := Color(0.25, 0.9, 0.35)
+	for z in [[span, red], [_timing_window, amber], [Shot.HUMAN_GOOD, Color(0.55, 0.75, 0.3)], [Shot.HUMAN_MIDDLE, green]]:
+		var half: float = z[0] / span * w * 0.5
+		timing_root.draw_rect(Rect2(w * 0.5 - half, y + 1, half * 2.0, 4), z[1])
+	var mx := (clampf(_timing_delta / span, -1.0, 1.0) + 1.0) * 0.5 * w
 	timing_root.draw_rect(Rect2(mx - 1, y - 3, 3, 12), Color.WHITE)
 	var f := ThemeDB.fallback_font
 	timing_root.draw_string(f, Vector2(0, y + 15), "early", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.DIM)
 	timing_root.draw_string(f, Vector2(w - 16, y + 15), "late", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, UI.DIM)
+	if _timing_shot != "":
+		var line := _timing_shot + ("" if _timing_why == "" else "  -  " + _timing_why)
+		timing_root.draw_string(f, Vector2(-4, y + 25), line, HORIZONTAL_ALIGNMENT_CENTER, w + 8, 8,
+			UI.TEXT if _timing_why == "" else UI.ACCENT)
 
 
 ## Prompts like "[J / Space] Attack" are drawn with the key in a highlight colour.
@@ -759,13 +772,6 @@ func _draw_compass() -> void:
 	var c := Vector2(30, 30)
 	var aim: Vector2 = Controls.aim_vector()
 	HowTo.draw_compass(compass, c, 26.0, aim, true, _striker_left)
-	var loft := Input.is_action_pressed("loft")
-	var f := ThemeDB.fallback_font
-	var lab := "LOFT" if loft else "ground"
-	# 2 px below the dial so its "BEHIND" label doesn't touch the LOFT/ground box.
-	compass.draw_rect(Rect2(10, 60, 40, 9), Color(0.9, 0.5, 0.1, 0.9) if loft else Color(0, 0, 0, 0.5))
-	compass.draw_string(f, Vector2(14 if loft else 12, 68), lab, HORIZONTAL_ALIGNMENT_LEFT, -1, 8,
-		Color.BLACK if loft else UI.DIM)
 
 
 func update_radar(fielders: Array, ball: Vector3, batters: Array, active: bool) -> void:
@@ -793,6 +799,15 @@ func _draw_radar() -> void:
 	radar.draw_rect(Rect2(c + Vector2(-1.5, -r * 10.0 / 62.0), Vector2(3, r * 20.0 / 62.0)), Color(0.8, 0.7, 0.5))
 	var k := r / 64.0
 	# Radar is drawn as seen from behind the bowler: +z (bowler end) at the bottom.
+	if not is_nan(radar_aim):
+		# Where the player is aiming, so gaps in the field can be picked out.
+		var from := c + Vector2(0, -10.0) * k
+		var ar := deg_to_rad(radar_aim)
+		var reach := Vector2(sin(ar), cos(ar))
+		var far := from
+		while (far + reach - c).length() < r - 1.0:
+			far += reach
+		radar.draw_line(from, far, Color(1, 1, 0.3, 0.9), 1.0)
 	for f in _radar_fielders:
 		if not is_instance_valid(f) or not f.visible:
 			continue
