@@ -1,0 +1,7 @@
+# Godot 4 import cache / editor state (rebuilt on import; safe to delete)
+.godot/
+/android/
+# Only icon.svg has an import file and it uses default settings, so it is rebuilt on import too.
+*.import
+# Development notes from the build (kept on disk, not needed to play or edit the game)
+/notes/
