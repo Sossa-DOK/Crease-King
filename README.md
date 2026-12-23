@@ -295,6 +295,7 @@ like a first run), `--keep-logs`. To test another Godot version:
 | World Cup logic + screens | `godot --headless --path . res://tools/wc_test.tscn` | `WC TEST PASSED` |
 | Simulator + roster checks | `godot --headless --path . res://tools/sim_test.tscn` | `SIM TEST PASSED` |
 | Left-handed batters | `godot --headless --path . res://tools/left_hand_test.tscn` | `LEFT HAND TEST PASSED` |
+| Batting feel (timing, aim, buttons, bat on ball) | `godot --headless --path . res://tools/batting_feel_test.tscn` | `BATTING FEEL TEST PASSED` |
 | Menu / overlay navigation | `godot --headless --path . res://scenes/nav_test.tscn` | `NAV TEST PASS` |
 | Whole match played through real key presses | `godot --headless --fixed-fps 30 --path . res://tools/input_playtest.tscn` (env: `BATFIRST=0/1 OVERS=2 SEED=n SIMCPU=1 AUTORUN=1`) | `PLAYTEST PASS` |
 | Playtest over several setups | `tools/input_playtest.sh` | `input playtest configs failed: 0` |
