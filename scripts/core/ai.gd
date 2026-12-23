@@ -1,134 +1,95 @@
 extends RefCounted
 ## Computer decisions: what to bowl, how to bat, which bowler to use.
-## choose_delivery() and choose_shot() think in a right-hander's terms (+x / + angle = leg side);
-## match.gd mirrors what goes in and comes out for a left-hander.
+## choose_shot() thinks in a right-hander's terms (+x / + angle = leg side); match.gd mirrors what goes in and
+## comes out for a left-hander.
 
 const BP = preload("res://scripts/core/ball_physics.gd")
-
-const PACE_TYPES := ["Stock", "Outswinger", "Inswinger", "Off Cutter", "Slower Ball"]
-const MEDIUM_TYPES := ["Stock", "Outswinger", "Inswinger", "Leg Cutter", "Slower Ball"]
-const OFF_SPIN_TYPES := ["Off Break", "Arm Ball", "Doosra", "Floater"]
-const LEG_SPIN_TYPES := ["Leg Break", "Googly", "Top Spinner", "Slider"]
-
-
-static func delivery_types(style: String) -> Array:
-	match style:
-		"pace":
-			return PACE_TYPES
-		"medium", "":
-			return MEDIUM_TYPES
-		"off_spin":
-			return OFF_SPIN_TYPES
-		"leg_spin":
-			return LEG_SPIN_TYPES
-	return MEDIUM_TYPES
-
+const Del = preload("res://scripts/core/deliveries.gd")
 
 static func is_spin(style: String) -> bool:
-	return style == "off_spin" or style == "leg_spin"
+	return Del.is_spin(style)
 
 
-## Builds the physical spec for a delivery.
-## line: x at the stumps the bowler aims for. length: metres from the
-## batter's stumps to the bounce spot. accuracy 0..1 (1 = perfect).
-## left_bat: a left-hander is on strike. Swing is bowled to the batter (an outswinger always leaves them),
-## but spin and cutters turn the way the bowler's fingers send them: an off break comes in to a
-## right-hander and leaves a left-hander.
-static func make_spec(style: String, type_name: String, bowl_skill: float, line: float, length: float,
-		accuracy: float, speed_scale: float, rng: RandomNumberGenerator, left_bat: bool = false) -> Dictionary:
-	var spin := is_spin(style)
-	var base_kmh := 138.0 if style == "pace" else (124.0 if style == "medium" or style == "" else 84.0)
-	base_kmh += (bowl_skill - 70.0) * 0.25 + rng.randf_range(-3.0, 3.0)
-	var hand := -1.0 if left_bat else 1.0   # x direction of the batter's leg side
-	var swing := 0.0
-	var dev := rng.randf_range(-0.25, 0.25) if not spin else 0.0
-	var e := 0.56 if not spin else 0.5
-	var keep := 0.9 if not spin else 0.82
-	var skill_k := 0.6 + 0.4 * bowl_skill / 100.0
-	match type_name:
-		"Outswinger":
-			swing = -rng.randf_range(1.2, 2.4) * skill_k * hand
-		"Inswinger":
-			swing = rng.randf_range(1.2, 2.2) * skill_k * hand
-		"Off Cutter":
-			dev = rng.randf_range(0.5, 1.0) * skill_k
-			base_kmh -= 8.0
-		"Leg Cutter":
-			dev = -rng.randf_range(0.5, 1.0) * skill_k
-			base_kmh -= 6.0
-		"Slower Ball":
-			base_kmh *= 0.8
-			e = 0.5
-		"Off Break":
-			dev = rng.randf_range(1.0, 2.0) * skill_k
-		"Doosra":
-			dev = -rng.randf_range(0.9, 1.7) * skill_k
-		"Arm Ball":
-			dev = -rng.randf_range(0.0, 0.3)
-			base_kmh += 7.0
-			keep = 0.9
-		"Floater":
-			swing = -rng.randf_range(0.3, 0.7)
-			base_kmh -= 5.0
-			dev = rng.randf_range(0.2, 0.6)
-		"Leg Break":
-			dev = -rng.randf_range(1.1, 2.2) * skill_k
-		"Googly":
-			dev = rng.randf_range(0.9, 1.8) * skill_k
-		"Top Spinner":
-			e = 0.62
-			dev = rng.randf_range(-0.3, 0.3)
-		"Slider":
-			base_kmh += 6.0
-			keep = 0.92
-			dev = rng.randf_range(-0.3, 0.1)
-	# Accuracy scatter
-	var miss := (1.0 - clampf(accuracy, 0.0, 1.0))
-	line += rng.randfn(0.0, 0.05 + miss * 0.55)
-	# Yorkers are the hardest ball to land: a little extra length scatter even from a perfect release.
-	var yorker_k := 0.18 + miss * 0.6 if length >= 0.0 and length < 1.6 else 0.0
-	length += rng.randfn(0.0, 0.25 + miss * 2.2 + yorker_k)
-	length = clampf(length, -1.5, 14.0)
-	# The odd wayward ball (more often from an inaccurate bowler): source of wides.
-	if rng.randf() < 0.1 * (1.3 - clampf(accuracy, 0.0, 1.0)):
-		line += rng.randf_range(0.6, 1.15) * (-1.0 if rng.randf() < 0.55 else 1.0) * hand
-	var speed := base_kmh / 3.6 * speed_scale
-	var release := Vector3(-0.25, 2.15, BP.CREASE_Z + 0.4)
-	if spin:
-		release.y = 2.0
-	var tz := -BP.STUMPS_Z + length
-	var full_toss := length < 0.0
-	if full_toss:
-		tz = -BP.STUMPS_Z - 1.0   # dips past the batter: effectively a full toss
-	# Aim so the ball's line at the stumps is roughly `line` (before deviation)
-	var tx := lerpf(release.x, line, (release.z - tz) / (release.z + BP.STUMPS_Z))
-	return {
-		"release": release, "target": Vector3(tx, BP.R, tz), "speed": speed,
-		"swing": swing, "deviation": dev, "bounce_e": e, "keep": keep,
-		"kmh": base_kmh, "type": type_name, "length": length, "full_toss": full_toss,
-	}
-
-
-## What the computer bowls this ball. Returns {"type", "line", "length"}.
-static func choose_delivery(style: String, inn, rng: RandomNumberGenerator) -> Dictionary:
-	var types := delivery_types(style)
-	var type_name: String = types[0]
-	var r := rng.randf()
-	if r < 0.55:
-		type_name = types[0]
-	else:
-		type_name = types[rng.randi_range(1, types.size() - 1)]
-	var spin := is_spin(style)
-	var line := rng.randf_range(-0.35, 0.05)
-	var length := rng.randf_range(4.0, 7.0) if not spin else rng.randf_range(3.5, 5.5)
+## What the computer bowls this ball. Returns {"type", "line", "length"}, line in match coordinates.
+## prof: Del.profile() of the bowler. ctx: "left_bat", "round" (round the wicket), "bat" (striker's batting
+## rating), "recent" (this bowler's last deliveries, newest last: [{"type", "runs"}]).
+## It works the batter over rather than rolling dice: a bowler leans on the stock ball and a favourite, sets one
+## ball up with another, and doesn't serve up again what was just hit for four.
+static func choose_delivery(prof: Dictionary, inn, rng: RandomNumberGenerator, ctx: Dictionary = {}) -> Dictionary:
+	var types: Array = prof["types"]
+	var spin := is_spin(prof["style"])
+	var recent: Array = ctx.get("recent", [])
+	var last: String = recent[-1]["type"] if recent.size() > 0 else ""
+	var hit: bool = recent.size() > 0 and int(recent[-1]["runs"]) >= 4
 	var death: bool = inn.balls_remaining() <= 12 and inn.overs_limit >= 3
-	if not spin:
-		var v := rng.randf()
-		if (death and v < 0.45) or v < 0.08:
-			length = rng.randf_range(0.4, 1.4)   # yorker
-		elif v > 0.9:
-			length = rng.randf_range(8.5, 10.0)  # bouncer
+	var tail: bool = float(ctx.get("bat", 60.0)) < 40.0
+	var used := {}
+	for r in recent.slice(-6):
+		used[r["type"]] = int(used.get(r["type"], 0)) + 1
+	var weights: Array = []
+	var total := 0.0
+	for t: String in types:
+		var k := 1.0
+		if t == types[0]:
+			k = 3.0
+		elif t in ["Bouncer", "Yorker", "Effort Ball", "Flipper", "Reverse Swing", "Doosra"]:
+			k = 0.6   # surprise balls: they work because they're rare
+		if t == prof["favourite"]:
+			k *= 1.8
+		if t == last:
+			k *= 0.25 if hit else (0.45 if t != types[0] else 0.7)
+		k /= 1.0 + 0.4 * float(used.get(t, 0)) if t != types[0] else 1.0
+		for pair in SET_UPS:
+			if t == pair[1] and last == pair[0]:
+				k *= 2.5
+		if death:
+			k *= {"Yorker": 5.0, "Slower Ball": 3.0, "Reverse Swing": 3.0, "Quicker Ball": 2.5, "Flighted": 0.4}.get(t, 1.0)
+		if tail:
+			k *= {"Yorker": 3.0, "Inswinger": 1.6, "Reverse Swing": 2.5, "Flipper": 2.5, "Googly": 1.8, "Quicker Ball": 1.6}.get(t, 1.0)
+		if t == "Bouncer" and int(used.get(t, 0)) >= 2:
+			k = 0.0
+		weights.append(k)
+		total += k
+	var x := rng.randf() * total
+	var type_name: String = types[0]
+	for i in types.size():
+		x -= weights[i]
+		if x <= 0.0 and weights[i] > 0.0:
+			type_name = types[i]
+			break
+	var length := Del.start_length(type_name) + rng.randf_range(-0.7, 0.7)
+	if type_name == "Yorker":
+		length = rng.randf_range(0.4, 1.4)
+	elif type_name == "Bouncer":
+		length = rng.randf_range(8.6, 9.8)
+	elif type_name == "Stock" and rng.randf() < 0.2:
+		length += rng.randf_range(-2.0, 2.0)   # a fuller or shorter one now and then
+	# Aim so that it ends up threatening the off stump after it has moved, not before.
+	var left_bat: bool = ctx.get("left_bat", false)
+	var hand := -1.0 if left_bat else 1.0
+	var finish := rng.randf_range(-0.42, 0.06) if not spin else rng.randf_range(-0.38, 0.1)
+	var line := finish * hand - Del.movement(prof, type_name, length, left_bat, ctx.get("round", false)) * 0.85
 	return {"type": type_name, "line": line, "length": length}
+
+
+## Pairs that work one after the other: the first makes the second harder to read.
+const SET_UPS := [["Outswinger", "Inswinger"], ["Outswinger", "Off Cutter"], ["Inswinger", "Outswinger"],
+	["Inswinger", "Leg Cutter"], ["Bouncer", "Yorker"], ["Bouncer", "Outswinger"], ["Effort Ball", "Slower Ball"],
+	["Stock", "Reverse Swing"], ["Off Break", "Arm Ball"], ["Off Break", "Doosra"], ["Big Turner", "Arm Ball"],
+	["Leg Break", "Googly"], ["Leg Break", "Slider"], ["Big Turner", "Flipper"], ["Flighted", "Quicker Ball"],
+	["Top Spinner", "Flighted"], ["Quicker Ball", "Flighted"]]
+
+
+## Does the computer go round the wicket to this batter? Settled per bowler and over, so nobody swaps sides
+## at random mid-over (only when the strike moves between a right- and a left-hander).
+static func goes_round(prof: Dictionary, left_bat: bool, over: int, salt: int) -> bool:
+	var opposite: bool = bool(prof["left_arm"]) != left_bat   # e.g. right-arm to a left-hander
+	var chance := 0.35 if opposite else 0.08
+	if prof["style"] == "off_spin":
+		chance = 0.6 if opposite else 0.12
+	elif prof["style"] == "leg_spin":
+		chance = 0.3 if opposite else 0.15
+	return float(absi(hash([salt, over, left_bat])) % 1000) / 1000.0 < chance
 
 
 ## Picks the next bowler from the eligible list, preferring good bowlers.

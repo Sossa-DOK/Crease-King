@@ -2,7 +2,7 @@ extends Node
 ## Left-handed batters: godot --headless --path . res://tools/left_hand_test.tscn
 ## Checks that a left-hander's shots, field, stance, wides and lbws are the mirror image of a right-hander's,
 ## that swing follows the batter while spin does not, and that every squad has some of each.
-const AI = preload("res://scripts/core/ai.gd")
+const Del = preload("res://scripts/core/deliveries.gd")
 const BP = preload("res://scripts/core/ball_physics.gd")
 const Shot = preload("res://scripts/core/shot_model.gd")
 const Teams = preload("res://scripts/core/teams.gd")
@@ -80,7 +80,8 @@ func _check_deliveries() -> void:
 		for left in [false, true]:
 			var rng := RandomNumberGenerator.new()
 			rng.seed = 3
-			v.append(AI.make_spec(d[0], d[1], 75.0, 0.0, 5.0, 1.0, 1.0, rng, left)[d[2]])
+			var prof := Del.profile({"name": "Test", "bowl": 75, "style": d[0]})
+			v.append(Del.build(prof, d[1], 0.0, 5.0, 1.0, 1.0, rng, left)[d[2]])
 		_ok("%s to a left-hander" % d[1], is_equal_approx(v[1], -v[0] if d[3] else v[0]) and absf(v[0]) > 0.1)
 
 

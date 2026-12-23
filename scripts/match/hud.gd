@@ -229,6 +229,56 @@ func _build_timing() -> void:
 	timing_root.visible = false
 
 
+var deliveries_box: PanelContainer   # the bowler's choice of deliveries (human bowling, before the run-up)
+var _deliveries_list: VBoxContainer
+var _deliveries_key := []
+
+
+## Bottom-left, just above the delivery info. It's gone before the meter comes up in the same place.
+func _build_deliveries() -> void:
+	deliveries_box = PanelContainer.new()
+	var st := UI.style(Color(0.02, 0.04, 0.1, 0.82), UI.EDGE.darkened(0.3), 1)
+	st.content_margin_left = 4
+	st.content_margin_right = 6
+	st.content_margin_top = 1
+	st.content_margin_bottom = 2
+	deliveries_box.add_theme_stylebox_override("panel", st)
+	deliveries_box.anchor_top = 1.0
+	deliveries_box.anchor_bottom = 1.0
+	deliveries_box.offset_left = 4
+	deliveries_box.offset_top = -56
+	deliveries_box.offset_bottom = -53
+	deliveries_box.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	deliveries_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(deliveries_box)
+	_deliveries_list = VBoxContainer.new()
+	_deliveries_list.add_theme_constant_override("separation", -3)
+	_deliveries_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	deliveries_box.add_child(_deliveries_list)
+	deliveries_box.visible = false
+
+
+## title: the bowler's style. side: "Over the wicket" / "Round the wicket".
+func show_deliveries(title: String, names: Array, sel: int, side: String) -> void:
+	deliveries_box.visible = score_panel.visible
+	var key := [title, names, sel, side, Controls.using_gamepad]
+	if key == _deliveries_key:
+		return
+	_deliveries_key = key
+	for c in _deliveries_list.get_children():
+		_deliveries_list.remove_child(c)
+		c.queue_free()
+	_deliveries_list.add_child(UI.label("%s   %s" % [title.to_upper(), Controls.prompt("options", "")], 8, UI.CYAN))
+	for i in names.size():
+		_deliveries_list.add_child(UI.label(("> " if i == sel else "   ") + String(names[i]), 9, UI.ACCENT if i == sel else UI.TEXT))
+	_deliveries_list.add_child(UI.label(Controls.prompt("run", side), 8, UI.CYAN))
+	deliveries_box.reset_size()
+
+
+func hide_deliveries() -> void:
+	deliveries_box.visible = false
+
+
 func _build_bottom() -> void:
 	# Delivery info (bottom-left), on the same dark backing as the tip box so it reads on grass.
 	var ib := PanelContainer.new()
@@ -257,6 +307,7 @@ func _build_bottom() -> void:
 	info2_lbl = UI.label("", 9, UI.ACCENT)
 	ip.add_child(info_lbl)
 	ip.add_child(info2_lbl)
+	_build_deliveries()
 	# Prompt bar
 	var pp := PanelContainer.new()
 	var ps := UI.style(Color(0, 0, 0, 0.7), Color(0, 0, 0, 0), 0)
@@ -356,8 +407,8 @@ static func _tk(action: String) -> String:
 func tip_text(key: String) -> String:
 	match key:
 		"bowl":
-			return "Move the yellow target with %s, %s changes the delivery, %s the field, then %s to run in." \
-				% [_tk("aim"), _tk("options"), _tk("action_alt"), _tk("action_main")]
+			return "Move the yellow target with %s. %s picks the delivery: the orange line shows where it goes. %s goes round the wicket, %s sets the field, %s runs in." \
+				% [_tk("aim"), _tk("options"), _tk("run"), _tk("action_alt"), _tk("action_main")]
 		"meter":
 			return "Press %s again to stop the meter before the bowler lets go. The white line in the green is perfect." \
 				% _tk("action_main")

@@ -253,7 +253,7 @@ func _team_card(idx: int, tag: String) -> Control:
 		var bowl: int = pl["bowl"]
 		g.add_child(UI.label(str(bat), 8, UI.GOOD if bat >= 75 else UI.TEXT))
 		g.add_child(UI.label(str(bowl) if pl["style"] != "" else "-", 8, UI.GOOD if bowl >= 75 and pl["style"] != "" else UI.DIM))
-		g.add_child(UI.label(UI.style_name(pl["style"]) if pl["style"] != "" else "", 8, UI.DIM))
+		g.add_child(UI.label(UI.style_name(pl["style"], pl.get("left_arm", false)) if pl["style"] != "" else "", 8, UI.DIM))
 	return p
 
 

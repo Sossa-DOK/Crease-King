@@ -17,6 +17,7 @@ const ROWS := [
 	["BOWLING", ""],
 	["Move line & length marker", "aim"],
 	["Change delivery", "prev_option/next_option"],
+	["Over / round the wicket", "run"],
 	["Run in, then stop the meter", "action_main"],
 	["Change the field (before the ball)", "action_alt"],
 	["FIELDING", ""],

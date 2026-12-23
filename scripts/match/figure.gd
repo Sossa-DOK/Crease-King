@@ -384,6 +384,21 @@ func play_gather() -> void:
 		_gather_t = 0.0
 
 
+## Bowlers: the shape of their action (Deliveries.Action: 0 classic, 1 tall high-arm, 2 low slinger) and
+## whether they're a spinner. A left-arm bowler is the same action mirrored (left_handed).
+var bowl_action := 0
+var bowl_spin := false
+
+
+## How far the bowling arm swings out from the vertical (radians).
+func _bowl_arm_out() -> float:
+	return [0.1, 0.02, 0.62][bowl_action]
+
+
+func _bowl_leap() -> float:
+	return 0.12 if bowl_spin else [0.28, 0.36, 0.2][bowl_action]
+
+
 func play_bowl() -> void:
 	_gather_t = -1.0
 	_swing_t = 0.0
@@ -707,11 +722,12 @@ func _animate(delta: float) -> void:
 		var g2 := _ease((_gather_t - 0.2) / 0.14)
 		ua_l = ua_l.lerp(Vector3(-PI * 0.95, 0, 0.1), g1).lerp(Vector3(-PI * 0.62, 0, 0.15), g2)
 		fa_l = lerpf(fa_l, 0.0, g)
-		ua_r = ua_r.lerp(Vector3(PI * 0.55, 0, -0.1), g1)
+		ua_r = ua_r.lerp(Vector3(PI * (0.4 if bowl_action == 2 else 0.55), 0, -_bowl_arm_out()), g1)
 		ua_r.x = lerpf(ua_r.x, PI * 0.88, g2)
 		fa_r = lerpf(fa_r, -0.3, g1) * (1.0 - g2)
-		lift += sin(clampf(_gather_t / 0.4, 0.0, 1.0) * PI) * 0.28
-		twist = -0.5 * g
+		# A spinner only hops into the crease; a tall fast bowler leaps.
+		lift += sin(clampf(_gather_t / 0.4, 0.0, 1.0) * PI) * _bowl_leap()
+		twist = (-0.75 if bowl_spin or bowl_action == 2 else -0.5) * g
 		th_l.x = lerpf(th_l.x, -0.9, g)
 		sh_l = lerpf(sh_l, 1.0, g)
 		if _gather_t > 1.0:
@@ -744,13 +760,14 @@ func _animate(delta: float) -> void:
 		if _swing_kind == "bowl":
 			# Arm over the top (release at t=0), follow through across the body.
 			var k := _ease(t / 0.32)
-			ua_r = Vector3(lerpf(PI * 0.88, PI * 2.0 + 0.5, k), 0, -0.1 - 0.3 * sin(k * PI))
+			ua_r = Vector3(lerpf(PI * 0.88, PI * 2.0 + 0.5, k), 0, -_bowl_arm_out() * (1.0 - 0.6 * k) - 0.3 * sin(k * PI))
 			fa_r = 0.0
 			ua_l = Vector3(lerpf(-PI * 0.62, 0.7, _ease(t / 0.22)), 0, 0.25)
 			fa_l = -0.4
-			lift += 0.13 * (1.0 - _ease(t / 0.12))   # landing from the leap (gather lift ends here)
-			lean = lerpf(0.0, 0.55, sin(clampf(t / 0.55, 0.0, 1.0) * PI))
-			twist = lerpf(-0.5, 0.6, k)
+			lift += 0.46 * _bowl_leap() * (1.0 - _ease(t / 0.12))   # landing from the leap (gather lift ends here)
+			lean = lerpf(0.0, 0.3 if bowl_spin else 0.55, sin(clampf(t / 0.55, 0.0, 1.0) * PI))
+			# Spinners and slingers start more side-on and swing the body right round.
+			twist = lerpf(-0.75 if bowl_spin or bowl_action == 2 else -0.5, 0.95 if bowl_spin else 0.6, k)
 			th_l.x = lerpf(-0.5, -0.2, k)
 			th_r.x = lerpf(0.2, -0.7, _ease((t - 0.1) / 0.3))
 			sh_r = lerpf(0.2, 0.9, _ease((t - 0.1) / 0.3))

@@ -105,6 +105,7 @@ full list is also in the game under **Controls**.
 | **Bowling** | | |
 | Move the line & length marker | WASD / Arrow keys | Left stick / D-pad |
 | Change delivery type | Z / C | LB / RB |
+| Switch between over and round the wicket | E / R | Y |
 | Change the field (Attacking / Balanced / Defensive), before you run in | K | X |
 | Run in, then press again to stop the meter | J / Space | A |
 | **Fielding** | | |
@@ -139,6 +140,13 @@ Notes:
 - Field settings (when you bowl): press K / X between balls to cycle Attacking (slips and close
   catchers, gaps on the rope), Balanced (the usual automatic field) and Defensive (boundary riders
   out). The fielders jog to their new spots and the field stays until you change it.
+- Deliveries: a front-line bowler has six to ten (swing, cutters, bouncer, yorker, slower ball and reverse swing for
+  quicks; breaks, googly, doosra, flipper, arm ball and flight for spinners). Better bowlers own more of them. The list
+  is on screen before you run in; picking one moves the target to a good length for it, and the orange line shows
+  which way it moves off the pitch and how far. A well-timed release moves it more.
+- Some bowlers are left-armers (**(la)** in the squad lists). Going round the wicket changes the angle the ball comes in
+  from. CPU bowlers do all of this too: they set you up (outswingers, then the inswinger), go for yorkers at the
+  death and don't repeat the ball you just hit for four.
 - Left-handers: the field, the starting line and the wide and lbw rules all switch sides when a left-hander
   is on strike. Outswingers and inswingers still go away from and into the batter, but spin and cutters
   keep turning the same way, so an off break turns away from a left-hander.
@@ -240,6 +248,7 @@ scripts/core/            Rules and data (no nodes)
   innings.gd             Scoring rules: runs, wickets, overs, extras, free hits, bowler limits
   ball_physics.gd        Deterministic delivery and ball-in-play physics
   shot_model.gd          Batting outcome from shot, aim and timing
+  deliveries.gd          Every delivery, and each bowler's arm, pace, action and repertoire
   ai.gd                  CPU bowling, shot choice, bowler choice, aggression
   quick_sim.gd           Instant ball-by-ball simulator (Simulate options, World Cup)
   world_cup.gd           Groups, fixtures, points table, NRR, knockouts, super over, JSON save
@@ -261,7 +270,7 @@ Coordinates in the match (metres): the pitch runs along Z, the striker's stumps 
 the bowler's end at z = +10.06, +X is the leg side of a right-handed batter (the off side of a
 left-hander), and the boundary is 62 m from the middle.
 
-Left-handers are marked with `LH` as the sixth player field in `teams.gd` and `nations.gd`. Field
+Left-handed batters are marked with `LH` as the sixth player field, and left-arm bowlers with `LA` as the seventh, in `teams.gd` and `nations.gd`. Field
 layouts, CPU decisions, shots and batting poses are all written for a right-hander; `match.gd` mirrors
 them for the batter on strike with `bat_side` (+1 right-hander, -1 left-hander).
 
@@ -290,6 +299,7 @@ like a first run), `--keep-logs`. To test another Godot version:
 | Same, as a World Cup fixture | add `--wc` to the line above | `WC AUTOTEST: ...` then `AUTOTEST RESULT: ...` |
 | World Cup logic + screens | `godot --headless --path . res://tools/wc_test.tscn` | `WC TEST PASSED` |
 | Simulator + roster checks | `godot --headless --path . res://tools/sim_test.tscn` | `SIM TEST PASSED` |
+| Bowling variety (add `-- --table` to list every delivery) | `godot --headless --path . res://tools/bowling_test.tscn` | `BOWLING TEST PASSED` |
 | Left-handed batters | `godot --headless --path . res://tools/left_hand_test.tscn` | `LEFT HAND TEST PASSED` |
 | Menu / overlay navigation | `godot --headless --path . res://scenes/nav_test.tscn` | `NAV TEST PASS` |
 | Whole match played through real key presses | `godot --headless --fixed-fps 30 --path . res://tools/input_playtest.tscn` (env: `BATFIRST=0/1 OVERS=2 SEED=n SIMCPU=1 AUTORUN=1`) | `PLAYTEST PASS` |

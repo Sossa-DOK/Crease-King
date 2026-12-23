@@ -319,6 +319,16 @@ class Driver extends Node:
 		if t > 0.15 and plan["opt"]:
 			tap(KEY_C)
 			plan["opt"] = false
+		# Over / round the wicket (E): the bowler's mark must move to the other side of the stumps.
+		if t > 0.2 and not plan.has("side"):
+			plan["side"] = signf(m.fielders[m.bowler_i].position.x) if rng.randf() < 0.3 else 0.0
+			plan["side_frame"] = frame
+			if plan["side"] != 0.0:
+				tap(KEY_E)
+		elif plan.get("side", 0.0) != 0.0 and frame - int(plan["side_frame"]) >= 6:
+			if signf(m.fielders[m.bowler_i].position.x) == plan["side"]:
+				fail("the round the wicket key did not move the bowler")
+			plan["side"] = 0.0
 		# Field preset (K): cycles Attacking / Balanced / Defensive; the field must actually move.
 		if t > 0.3 and t < 0.6 and not plan.has("field") and rng.randf() < 0.1:
 			plan["field"] = [m.field_preset, _homes(m)]
