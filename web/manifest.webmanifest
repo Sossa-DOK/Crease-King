@@ -1,0 +1,14 @@
+{
+	"name": "Crease Kings",
+	"short_name": "Crease Kings",
+	"description": "An original retro-style limited-overs cricket game.",
+	"start_url": "./",
+	"display": "fullscreen",
+	"orientation": "landscape",
+	"background_color": "#0f2917",
+	"theme_color": "#0f2917",
+	"icons": [
+		{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+		{ "src": "index.apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+	]
+}

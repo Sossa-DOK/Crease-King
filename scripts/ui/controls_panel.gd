@@ -30,6 +30,28 @@ const ROWS := [
 	["Menus: select / back", "ui_accept/ui_cancel"],
 ]
 
+const TOUCH_ROWS := [
+	["BATTING", ""],
+	["Aim the shot", "Left thumb, hold"],
+	["Along the ground", "NORMAL"],
+	["In the air", "LOFT"],
+	["Safe block", "DEFEND"],
+	["Run / run another", "RUN"],
+	["Cancel / send back", "NO! / STOP"],
+	["GENERAL", ""],
+	["Speed up (hold)", ">>"],
+	["Pause, scorecard, simulate", "II"],
+	["BOWLING", ""],
+	["Move the target", "Left thumb"],
+	["Change delivery", "<  >"],
+	["Side of the wicket", "OVER / ROUND"],
+	["Set the field", "FIELD"],
+	["Run in", "BOWL"],
+	["Stop the meter", "STOP"],
+	["FIELDING", ""],
+	["Throw to an end", "THROW keeper / bowler"],
+]
+
 const PAD_BUTTONS := {
 	JOY_BUTTON_A: "A", JOY_BUTTON_B: "B", JOY_BUTTON_X: "X", JOY_BUTTON_Y: "Y",
 	JOY_BUTTON_LEFT_SHOULDER: "LB", JOY_BUTTON_RIGHT_SHOULDER: "RB", JOY_BUTTON_START: "Start",
@@ -99,6 +121,9 @@ func _ready() -> void:
 	v.add_theme_constant_override("separation", 2)
 	add_child(v)
 	v.add_child(UI.title("CONTROLS", 14))
+	if UI.touch():
+		_build_touch(v)
+		return
 	var g := GridContainer.new()
 	g.columns = 3
 	g.add_theme_constant_override("h_separation", 12)
@@ -116,6 +141,30 @@ func _ready() -> void:
 		8, UI.DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	var b := UI.button("Back", _close)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(b)
+	UI.defer_focus(b)
+
+
+func _build_touch(v: VBoxContainer) -> void:
+	UI.center(self, 600, 320)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 24)
+	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(h)
+	var g: GridContainer
+	for r in TOUCH_ROWS:
+		if r[0] == "BATTING" or r[0] == "BOWLING":      # the two columns
+			g = GridContainer.new()
+			g.columns = 2
+			g.add_theme_constant_override("h_separation", 14)
+			g.add_theme_constant_override("v_separation", 3)
+			g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			h.add_child(g)
+		var head: bool = r[1] == ""
+		g.add_child(UI.label(r[0], 12, UI.ACCENT if head else UI.TEXT))
+		g.add_child(UI.label(r[1], 12, UI.CYAN))
+	v.add_child(UI.label("A keyboard or gamepad works too, if you connect one.", 10, UI.DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	var b := UI.button("Back", _close)
 	v.add_child(b)
 	UI.defer_focus(b)
 

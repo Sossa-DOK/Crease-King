@@ -25,6 +25,7 @@ const ROWS := [
 
 var on_close: Callable
 var buttons: Array = []
+var rows: Array = []      # the ROWS that apply on this device
 var help_lbl: Label
 
 
@@ -34,22 +35,28 @@ func _init(close_cb: Callable = Callable()) -> void:
 
 func _ready() -> void:
 	add_theme_stylebox_override("panel", UI.bevel())
-	UI.center(self, 330, 338)
+	UI.center(self, 616 if UI.touch() else 330, 300 if UI.touch() else 338)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 3)
 	add_child(v)
 	v.add_child(UI.title("SETTINGS", 14))
-	for r in ROWS:
+	rows = ROWS
+	if UI.touch():
+		# The stick shows the shot compass itself, and an iPhone's browser has no fullscreen to offer.
+		rows = ROWS.filter(func(r): return r[0] != "show_compass" and not (r[0] == "fullscreen" and Touch.fullscreen_blocked()))
+	var list := UI.button_list(3)
+	v.add_child(list)
+	for r in rows:
 		var b := UI.value_button(r[1])
 		var key: String = r[0]
-		b.pressed.connect(func(): _change(key, 1, true))
+		b.pressed.connect(func(): _change(key, UI.tap_dir(b), true))
 		b.focus_entered.connect(func():
 			help_lbl.text = r[3]
 			Sfx.play("blip", -10.0))
 		b.set_meta("key", key)
-		v.add_child(b)
+		list.add_child(b)
 		buttons.append(b)
-	help_lbl = UI.para("", 310, 8, UI.DIM)
+	help_lbl = UI.para("", 596 if UI.touch() else 310, 10 if UI.touch() else 8, UI.DIM)
 	help_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	help_lbl.custom_minimum_size.y = 22
 	v.add_child(help_lbl)
@@ -77,8 +84,8 @@ func _value_text(key: String, kind: String) -> String:
 
 
 func _refresh() -> void:
-	for i in ROWS.size():
-		var r: Array = ROWS[i]
+	for i in rows.size():
+		var r: Array = rows[i]
 		var b: Button = buttons[i]
 		UI.set_value(b, _value_text(r[0], r[2]))
 
@@ -104,6 +111,8 @@ func _change(key: String, dir: int, wrap: bool = false) -> void:
 			var x := float(Game.settings[key]) + 0.1 * dir
 			if wrap and x > 1.05:
 				x = 0.0
+			elif wrap and x < -0.05:
+				x = 1.0
 			Game.settings[key] = snappedf(clampf(x, 0.0, 1.0), 0.1)
 	Game.save_settings()
 	Game.apply_settings()

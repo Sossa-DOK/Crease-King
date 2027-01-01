@@ -175,6 +175,7 @@ func apply_settings() -> void:
 		win.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
 	else:
 		win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	_scale_for_touch()
 	if not autotest and DisplayServer.get_name() != "headless":
 		var want_fs: bool = settings["fullscreen"]
 		var is_fs := win.mode == Window.MODE_FULLSCREEN or win.mode == Window.MODE_EXCLUSIVE_FULLSCREEN
@@ -198,6 +199,25 @@ func apply_settings() -> void:
 	var music := get_node_or_null("/root/Music")
 	if music and music.has_method("set_volume"):
 		music.call("set_volume", mv)
+
+
+## Phones have small, very sharp screens: 640x360 text is hard to read on one, and full-resolution 3D is too
+## much work. So there the text and menus are drawn sharp, and only the 3D keeps the chunky retro pixels (or,
+## with Retro pixels off, a smooth picture of at most 720 lines).
+func _scale_for_touch() -> void:
+	var win := get_tree().root
+	if not win.size_changed.is_connected(_scale_for_touch):
+		win.size_changed.connect(_scale_for_touch)
+		Controls.device_changed.connect(func(_pad: bool): apply_settings())
+	# Nearest-pixel 3D scaling arrived after Godot 4.3: on older versions the old look stays.
+	var nearest := ClassDB.class_get_integer_constant("Viewport", "SCALING_3D_MODE_NEAREST")
+	if not Controls.using_touch or nearest == 0:
+		win.scaling_3d_scale = 1.0
+		return
+	win.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
+	var lines := 360.0 if settings["retro_pixels"] else 720.0
+	win.scaling_3d_mode = (nearest if settings["retro_pixels"] else Viewport.SCALING_3D_MODE_BILINEAR) as Viewport.Scaling3DMode
+	win.scaling_3d_scale = clampf(lines / maxf(1.0, win.size.y), 0.1, 1.0)
 
 
 ## Builds team dicts and both innings from the current setup.

@@ -9,7 +9,7 @@ const SettingsPanel = preload("res://scripts/ui/settings_panel.gd")
 const HowTo = preload("res://scripts/ui/howto_panel.gd")
 const WorldCup = preload("res://scripts/core/world_cup.gd")
 
-var menu: VBoxContainer
+var menu: Container
 var menu_panel: Control
 var sub: Control
 var title_box: HBoxContainer
@@ -56,7 +56,10 @@ func _ready() -> void:
 	# Grow upwards from the original spot when the World Cup items make the list longer.
 	var ph := 24.0 * n_items + 10.0
 	var top := minf(155.0, 326.0 - ph)
-	UI.center(menu_panel, 170, ph, top + ph * 0.5 - 180.0)
+	if UI.touch():
+		ph = 40.0 * ceilf(n_items / 2.0) + 6.0
+		top = minf(140.0, 326.0 - ph)
+	UI.center(menu_panel, 360 if UI.touch() else 170, ph, top + ph * 0.5 - 180.0)
 	add_child(menu_panel)
 	var strip := ColorRect.new()
 	strip.color = Color(0.02, 0.02, 0.08, 0.7)
@@ -72,8 +75,7 @@ func _ready() -> void:
 	desc_lbl.anchor_bottom = 1.0
 	desc_lbl.offset_top = -28
 	add_child(desc_lbl)
-	menu = VBoxContainer.new()
-	menu.add_theme_constant_override("separation", 2 if n_items > 7 else 3)
+	menu = UI.button_list(2 if n_items > 7 else 3)
 	menu_panel.add_child(menu)
 	_btn("Play match", func():
 		Game.human_side = 0
@@ -91,7 +93,7 @@ func _ready() -> void:
 		Game.human_side = -1
 		Game.goto("setup"), "Sit back and watch two computer sides play it out.")
 	_btn("How to play", func(): _open(HowTo.new(_close)), "Batting, running, bowling and fielding explained.")
-	_btn("Controls", func(): _open(ControlsPanel.new(_close)), "Every keyboard and gamepad control.")
+	_btn("Controls", func(): _open(ControlsPanel.new(_close)), "What every button does.")
 	_btn("Settings", func(): _open(SettingsPanel.new(_close)), "Sound, music, ball speed, display and helpers.")
 	if OS.get_name() != "Web":
 		_btn("Quit", func(): Game.quit(), "Back to the real world.")
@@ -132,6 +134,9 @@ func _on_device_changed(_pad: bool) -> void:
 
 func _update_hint() -> void:
 	if is_instance_valid(hint):
+		if Touch.suggest_home_screen():
+			hint.text = "For full screen: Share, then Add to Home Screen, and play from the icon."
+			return
 		var pad := Controls.using_gamepad
 		if sub and is_instance_valid(sub) and sub.get_script() == HowTo:
 			# How to play turns pages with Left/Right; it says so itself, so don't offer "Move".

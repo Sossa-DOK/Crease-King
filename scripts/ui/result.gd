@@ -39,7 +39,6 @@ func _ready() -> void:
 	title = UI.title(head, 22, col)
 	title.anchor_right = 1.0
 	title.offset_top = 2
-	title.pivot_offset = Vector2(320, 14)
 	add_child(title)
 	var res_l := UI.label(Game.result_text, 11, UI.TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	res_l.anchor_right = 1.0
@@ -65,29 +64,34 @@ func _ready() -> void:
 	strip.add_child(_hl_box("PLAYER OF THE MATCH", potm, Color(0.35, 0.22, 0.02)))
 	# Innings tabs
 	var tabbar := HBoxContainer.new()
-	tabbar.position = Vector2(100, 84)
+	UI.place(tabbar, 100, 84)
 	tabbar.add_theme_constant_override("separation", 4)
 	add_child(tabbar)
 	for i in 2:
 		var inn: Innings = Game.innings[i]
 		var k := i
-		var tb := UI.button("%s innings" % inn.batting["name"], func(): _set_page(k), "blip")
-		tb.add_theme_font_size_override("font_size", 9)
+		var tb := UI.button("%s innings" % inn.batting["short" if UI.touch() else "name"], func(): _set_page(k), "blip")
+		tb.add_theme_font_size_override("font_size", 11 if UI.touch() else 9)
 		tabbar.add_child(tb)
 		tabs.append(tb)
-	tabbar.add_child(UI.label("  %s / %s switch" % [Controls.name_of("prev_option"), Controls.name_of("next_option")], 8, UI.DIM))
+	if not UI.touch():
+		tabbar.add_child(UI.label("  %s / %s switch" % [Controls.name_of("prev_option"), Controls.name_of("next_option")], 8, UI.DIM))
 	holder = Control.new()
-	holder.position = Vector2(100, 102)
+	UI.place(holder, 100, 82 if UI.touch() else 102)
 	add_child(holder)
 	var bar := HBoxContainer.new()
 	bar.anchor_top = 1.0
 	bar.anchor_bottom = 1.0
 	bar.anchor_right = 1.0
-	bar.offset_top = -24
+	bar.offset_top = -36 if UI.touch() else -24
 	bar.offset_bottom = -4
 	bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar.add_theme_constant_override("separation", 8)
 	add_child(bar)
+	if UI.touch():
+		bar.offset_left = 8
+		bar.offset_right = -8
+		tabbar.reparent(bar, false)      # finger-sized tabs don't fit above the card
 	var bar_btns: Array = []
 	var again: Button
 	if Game.is_world_cup_match():
@@ -122,7 +126,7 @@ func _ready() -> void:
 	if win >= 0 and (Game.human_side < 0 or win == Game.human_side):
 		var r := RandomNumberGenerator.new()
 		for i in 70:
-			confetti.append([Vector2(r.randf() * 640, -r.randf() * 360), r.randf_range(20, 50), Color.from_hsv(r.randf(), 0.8, 1.0)])
+			confetti.append([Vector2(r.randf() * maxf(640.0, get_viewport_rect().size.x), -r.randf() * 360), r.randf_range(20, 50), Color.from_hsv(r.randf(), 0.8, 1.0)])
 		Sfx.play("cheer")
 	Sfx.crowd(true, -24.0)
 
@@ -209,6 +213,7 @@ func _process(delta: float) -> void:
 	t += delta
 	if is_instance_valid(title):
 		var s := 1.0 + 0.04 * sin(t * 4.0)
+		title.pivot_offset = Vector2(title.size.x * 0.5, 14)
 		title.scale = Vector2(s, s)
 	if confetti.size() > 0:
 		for c in confetti:

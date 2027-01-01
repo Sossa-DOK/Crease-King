@@ -49,14 +49,12 @@ func _ready() -> void:
 	title_lbl.offset_top = 6
 	add_child(title_lbl)
 	left_panel = UI.panel()
-	left_panel.position = Vector2(8, 34)
 	left_panel.custom_minimum_size = Vector2(214, 0)
 	add_child(left_panel)
 	left = VBoxContainer.new()
 	left.add_theme_constant_override("separation", 4)
 	left_panel.add_child(left)
 	cards = HBoxContainer.new()
-	cards.position = Vector2(230, 34)
 	cards.add_theme_constant_override("separation", 6)
 	add_child(cards)
 	hint_lbl = UI.label("", 9, UI.DIM, HORIZONTAL_ALIGNMENT_CENTER)
@@ -65,6 +63,8 @@ func _ready() -> void:
 	hint_lbl.anchor_right = 1.0
 	hint_lbl.offset_top = -14
 	add_child(hint_lbl)
+	resized.connect(_fit_cards)
+	_fit_cards()
 	if Game.is_world_cup_match():
 		# World Cup fixture: teams come from the tournament; straight to the toss.
 		title_lbl.text = "WORLD CUP MATCH"
@@ -111,7 +111,7 @@ func _build_setup() -> void:
 	left.add_child(back)
 	_refresh()
 	UI.defer_focus(rows[0])
-	hint_lbl.text = "[%s] Change    %s" % ["Left/Right" if not Controls.using_gamepad else "D-pad", UI.nav_hint()]
+	hint_lbl.text = UI.nav_hint("[%s] Change" % ("D-pad" if Controls.using_gamepad else "Left/Right"))
 
 
 func _clear_left() -> void:
@@ -124,7 +124,7 @@ func _row(key: String, text: String) -> void:
 	var b := UI.value_button(text)
 	b.set_meta("key", key)
 	b.set_meta("text", text)
-	b.pressed.connect(func(): _change(key, 1))
+	b.pressed.connect(func(): _change(key, UI.tap_dir(b)))
 	b.focus_entered.connect(func():
 		Sfx.play("blip", -10.0)
 		_update_info(key))
@@ -405,6 +405,16 @@ func _flip(done: Callable) -> void:
 	Sfx.play("blip", -4.0, 1.5)
 	# Park focus on the coin area so stray presses do nothing during the flip.
 	get_viewport().gui_release_focus()
+
+
+## On a wide phone the squad lists grow into the spare width, where their small print needs it most.
+func _fit_cards() -> void:
+	var wide := get_viewport_rect().size.x
+	var k := clampf((wide - 246.0) / 402.0, 1.0, 1.3) if UI.touch() else 1.0
+	var x := 320.0 - (222.0 + 402.0 * k) * 0.5      # both panels together, centred
+	cards.scale = Vector2(k, k)
+	UI.place(left_panel, x if k > 1.0 else 8.0, 34)
+	UI.place(cards, x + 222.0 if k > 1.0 else 230.0, 34)
 
 
 func _process(delta: float) -> void:

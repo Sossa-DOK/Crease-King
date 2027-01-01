@@ -50,17 +50,16 @@ func _ready() -> void:
 	sub_lbl.offset_top = 24
 	add_child(sub_lbl)
 	left_panel = UI.panel()
-	left_panel.position = Vector2(6, 38)
-	left_panel.custom_minimum_size = Vector2(196, 296)
-	left_panel.size = Vector2(196, 296)
+	var ph := 316.0 if UI.touch() else 296.0      # no key hints to leave room for
+	left_panel.custom_minimum_size = Vector2(196, ph)
+	UI.place(left_panel, 6, 38)
 	add_child(left_panel)
 	left = VBoxContainer.new()
 	left.add_theme_constant_override("separation", 3)
 	left_panel.add_child(left)
 	right_panel = UI.panel(Color(0.03, 0.05, 0.12, 0.92))
-	right_panel.position = Vector2(208, 38)
-	right_panel.custom_minimum_size = Vector2(426, 296)
-	right_panel.size = Vector2(426, 296)
+	right_panel.custom_minimum_size = Vector2(426, ph)
+	UI.place(right_panel, 208, 38)
 	add_child(right_panel)
 	right = VBoxContainer.new()
 	right.add_theme_constant_override("separation", 3)
@@ -108,7 +107,7 @@ func _build_new() -> void:
 		b.set_meta("key", k[0])
 		b.custom_minimum_size = Vector2(184, 18)
 		var key: String = k[0]
-		b.pressed.connect(func(): _change(key, 1))
+		b.pressed.connect(func(): _change(key, UI.tap_dir(b)))
 		rows.append(b)
 		left.add_child(b)
 	left.add_child(UI.para("Groups of 5 play each other once. Top two in each group reach the semi-finals.", 184, 8, UI.DIM))
@@ -228,8 +227,13 @@ func _build_left() -> void:
 			left.add_child(UI.button("Simulate to the end", func():
 				wc.simulate_all(rng)
 				_after_change("All remaining matches simulated.")))
-		left.add_child(UI.button("Abandon tournament", _confirm_abandon))
-	left.add_child(UI.button("Main menu", func(): Game.goto("main_menu")))
+	var ends: Container = left
+	if UI.touch():       # side by side, to leave room for taller buttons
+		ends = HBoxContainer.new()
+		left.add_child(ends)
+	if not wc.is_done():
+		ends.add_child(UI.button("Abandon" if UI.touch() else "Abandon tournament", _confirm_abandon))
+	ends.add_child(UI.button("Main menu", func(): Game.goto("main_menu")))
 	if msg != "":
 		left.add_child(UI.para(msg, 184, 8, UI.GOOD))
 	_my_matches()
@@ -301,7 +305,7 @@ func _build_right() -> void:
 	for i in VIEWS.size():
 		var k := i
 		var b := UI.button(VIEWS[i], func(): _set_view(k), "blip")
-		b.add_theme_font_size_override("font_size", 9)
+		b.add_theme_font_size_override("font_size", 13 if UI.touch() else 9)
 		bar.add_child(b)
 		tab_btns.append(b)
 	content = VBoxContainer.new()
@@ -606,7 +610,7 @@ func _show_champion() -> void:
 	bar.anchor_top = 1.0
 	bar.anchor_bottom = 1.0
 	bar.anchor_right = 1.0
-	bar.offset_top = -48
+	bar.offset_top = -58 if UI.touch() else -48
 	bar.offset_bottom = -24
 	bar.alignment = BoxContainer.ALIGNMENT_CENTER
 	bar.add_theme_constant_override("separation", 8)
@@ -625,7 +629,7 @@ func _show_champion() -> void:
 
 ## A generic gold winner's medal on a ribbon in the champion's colours.
 func _draw_medal(ci: Control, tm: Dictionary) -> void:
-	var c := Vector2(320, 140)
+	var c := Vector2(ci.size.x * 0.5, 140)
 	var bob := sin(t * 2.0) * 2.0
 	c.y += bob
 	ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-26, -86), c + Vector2(-8, -86), c + Vector2(6, -30), c + Vector2(-10, -30)]), tm["color"])

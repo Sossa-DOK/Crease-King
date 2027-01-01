@@ -8,6 +8,7 @@ const Shot = preload("res://scripts/core/shot_model.gd")
 const Scorecard = preload("res://scripts/ui/scorecard.gd")
 const Teams = preload("res://scripts/core/teams.gd")
 const HowTo = preload("res://scripts/ui/howto_panel.gd")
+const TouchPad = preload("res://scripts/match/touch_pad.gd")
 
 var root: Control
 var score_lbl: Label
@@ -82,6 +83,8 @@ var _radar_batters: Array = []
 var _radar_active := false
 var _team_cols := [Color.WHITE, Color.WHITE]
 var _t := 0.0
+var touch_pad: Control          # on-screen match controls; match.gd sets its `game`
+var _desk := {}                 # where each box sits without touch, to go back to (see _relayout)
 
 const BANNER_Y := 66.0
 const TIMING_Y := 6.0
@@ -108,11 +111,69 @@ func _ready() -> void:
 	_build_tip()
 	Controls.device_changed.connect(func(_pad: bool):
 		if tip_key != "":
-			tip_lbl.text = "[color=#7fe0ff]TIP[/color]  " + tip_text(tip_key))
+			tip_lbl.text = "[color=#7fe0ff]TIP[/color]  " + tip_text(tip_key)
+		_relayout())
+	touch_pad = TouchPad.new()
+	touch_pad.hud = self
+	root.add_child(touch_pad)
 	overlay = Control.new()
 	UI.full_rect(overlay)
 	overlay.visible = false
 	root.add_child(overlay)
+	_relayout()
+
+
+# ---------------------------------------------------------------- touch layout
+
+## With touch, the thumbs need both bottom corners: the radar goes up under the batters' box, and the bowling
+## info into the left column. The boxes at the top grow on a wide phone, where there's room.
+func _relayout() -> void:
+	var boxes := [score_panel, batters_panel, radar, info_box, deliveries_box, tip_panel, meter]
+	if _desk.is_empty():
+		for c in boxes:
+			_desk[c] = [c.anchor_left, c.anchor_top, c.anchor_right, c.anchor_bottom,
+				c.offset_left, c.offset_top, c.offset_right, c.offset_bottom, c.grow_vertical]
+	if Controls.using_touch:
+		for c in [info_box, deliveries_box]:
+			c.set_anchors_preset(Control.PRESET_TOP_LEFT)
+			c.grow_vertical = Control.GROW_DIRECTION_END
+		radar.anchor_top = 0.0
+		radar.anchor_bottom = 0.0
+		_touch_flow()
+		return
+	for c in boxes:
+		var d: Array = _desk[c]
+		c.scale = Vector2.ONE
+		c.grow_vertical = d[8]
+		for i in 4:
+			c.set_anchor(i, d[i], false, false)
+		for i in 4:
+			c.set_offset(i, d[i + 4])
+
+
+## Stacks the left column and places the radar. Every frame, because the boxes' heights follow their text.
+func _touch_flow() -> void:
+	var wide := root.size.x
+	var k := clampf(wide / 650.0, 1.0, 1.2)
+	score_panel.scale = Vector2(k, k)
+	batters_panel.pivot_offset = Vector2(batters_panel.size.x, 0)
+	batters_panel.scale = Vector2(k, k)
+	radar.offset_top = batters_panel.position.y + batters_panel.size.y * k + 6.0
+	radar.offset_bottom = radar.offset_top + 72.0
+	meter.pivot_offset = Vector2(0, meter.size.y)
+	meter.scale = Vector2(1.4, 1.4)
+	var y := score_panel.position.y + score_panel.size.y * k + 4.0
+	if info_box.visible:
+		info_box.position = Vector2(4, y)
+		info_box.reset_size()
+		y += info_box.size.y + 3.0
+	if deliveries_box.visible:
+		deliveries_box.position = Vector2(4, y)
+	# The bowler's list fills the column, so that tip goes along the bottom between the thumbs.
+	var low := tip_key == "bowl"
+	var x := wide * 0.5 - 100.0 if low else 4.0
+	tip_panel.position = Vector2(x, root.size.y - tip_panel.size.y - 4.0 if low else y)
+	tip_panel.size = Vector2(200, 0)
 
 
 func _build_score_box() -> void:
@@ -266,17 +327,20 @@ func _build_deliveries() -> void:
 ## title: the bowler's style. side: "Over the wicket" / "Round the wicket".
 func show_deliveries(title: String, names: Array, sel: int, side: String) -> void:
 	deliveries_box.visible = score_panel.visible
-	var key := [title, names, sel, side, Controls.using_gamepad]
+	var key := [title, names, sel, side, Controls.using_gamepad, Controls.using_touch]
 	if key == _deliveries_key:
 		return
 	_deliveries_key = key
 	for c in _deliveries_list.get_children():
 		_deliveries_list.remove_child(c)
 		c.queue_free()
-	_deliveries_list.add_child(UI.label("%s   %s" % [title.to_upper(), Controls.prompt("options", "")], 8, UI.CYAN))
+	# Touch has its own buttons for these, so there's nothing to name here.
+	var keys := "" if Controls.using_touch else "   " + Controls.prompt("options", "")
+	_deliveries_list.add_child(UI.label(title.to_upper() + keys, 8, UI.CYAN))
 	for i in names.size():
 		_deliveries_list.add_child(UI.label(("> " if i == sel else "   ") + String(names[i]), 9, UI.ACCENT if i == sel else UI.TEXT))
-	_deliveries_list.add_child(UI.label(Controls.prompt("run", side), 8, UI.CYAN))
+	if not Controls.using_touch:
+		_deliveries_list.add_child(UI.label(Controls.prompt("run", side), 8, UI.CYAN))
 	deliveries_box.reset_size()
 
 
@@ -410,6 +474,8 @@ static func _tk(action: String) -> String:
 
 ## The tip text for a key ("" = no tip). Worded to match the real mechanics in match.gd.
 func tip_text(key: String) -> String:
+	if Controls.using_touch:
+		return _touch_tip(key)
 	match key:
 		"bowl":
 			return "Move the yellow target with %s. %s picks the delivery: the orange line shows where it goes. %s goes round the wicket, %s sets the field, %s runs in." \
@@ -426,6 +492,24 @@ func tip_text(key: String) -> String:
 		"field":
 			return "When your fielder has the ball: %s throws to the keeper's end, %s to the bowler's end." \
 				% [_tk("action_main"), _tk("action_alt")]
+	return ""
+
+
+func _touch_tip(key: String) -> String:
+	var on := func(t: String) -> String: return "[color=#ffd84a]%s[/color]" % t
+	match key:
+		"bowl":
+			return "Move the yellow target with your left thumb. %s pick the delivery: the orange line shows where it goes. Then tap %s." \
+				% [on.call("<  >"), on.call("BOWL")]
+		"meter":
+			return "Tap %s before the bowler lets go. The white line in the green is perfect." % on.call("STOP")
+		"bat":
+			return "Aim with your left thumb. Tap %s, %s or %s just before the ball reaches the bat." \
+				% [on.call("NORMAL"), on.call("LOFT"), on.call("DEFEND")]
+		"run":
+			return "%s to run, and again at the far end for another. %s sends them back." % [on.call("RUN"), on.call("STOP")]
+		"field":
+			return "Pick where your fielder throws it: the keeper's end or the bowler's end."
 	return ""
 
 
@@ -488,8 +572,9 @@ func _update_tip(delta: float) -> void:
 		tip_panel.visible = false
 		return
 	_tip_t += delta
-	tip_panel.offset_top = score_panel.position.y + score_panel.size.y + 4.0
-	tip_panel.offset_bottom = tip_panel.offset_top   # height follows the text
+	if not Controls.using_touch:     # (_touch_flow places it)
+		tip_panel.offset_top = score_panel.position.y + score_panel.size.y + 4.0
+		tip_panel.offset_bottom = tip_panel.offset_top   # height follows the text
 	# Gone once the meter is stopped, or while a big banner / overlay needs the space.
 	var hide := (tip_key == "meter" and _meter_locked >= 0.0) or overlay_kind != "" \
 		or (banner_root.visible and not _banner_top)
@@ -865,6 +950,7 @@ func _process(delta: float) -> void:
 		and not meter.visible
 	if compass_override >= 0:
 		show_c = compass_override == 1 and overlay_kind == "" and bool(Game.settings.get("show_compass", true))
+	show_c = show_c and not Controls.using_touch       # the on-screen stick is the compass
 	compass.visible = show_c
 	if show_c:
 		compass.queue_redraw()
@@ -874,7 +960,9 @@ func _process(delta: float) -> void:
 	score_panel.visible = live
 	batters_panel.visible = live
 	info_box.visible = live and (info_lbl.text != "" or info2_lbl.text != "")
-	prompt_panel.visible = live
+	prompt_panel.visible = live and not Controls.using_touch
+	if Controls.using_touch:
+		_touch_flow()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -941,11 +1029,20 @@ func _build_scorecard() -> void:
 		c.queue_free()
 	_dim(0.55)
 	var v := VBoxContainer.new()
-	v.position = Vector2(100, 22)
+	UI.place(v, 100, 6 if UI.touch() else 22)
 	v.add_theme_constant_override("separation", 2)
 	overlay.add_child(v)
 	var card := Scorecard.build(_sc_innings[_sc_page], 440)
 	v.add_child(card)
+	if UI.touch():
+		var bar := HBoxContainer.new()
+		v.add_child(bar)
+		if _sc_innings.size() > 1:
+			bar.add_child(UI.button("Other innings", func():
+				_sc_page = 1 - _sc_page
+				_build_scorecard.call_deferred(), "blip"))
+		bar.add_child(UI.button("Close", func(): _clear_overlay.call_deferred()))
+		return
 	var tip := "%s close" % UI._k("scorecard")
 	if _sc_innings.size() > 1:
 		tip = "%s / %s other innings     %s" % [UI._k("prev_option"), UI._k("next_option"), tip]
@@ -961,15 +1058,19 @@ func show_choice(title: String, options: Array, cb: Callable) -> void:
 	_dim(0.45)
 	var p := UI.panel()
 	var h := clampf(56.0 + options.size() * 19.0, 100.0, 340.0)
-	UI.center(p, 360, h)
+	var two: bool = UI.touch() and options.size() > 3
+	if UI.touch():
+		h = 50.0 + 38.0 * (ceilf(options.size() / 2.0) if two else float(options.size()))
+	UI.center(p, 620 if two else 360, h)
 	overlay.add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 2)
 	p.add_child(v)
 	v.add_child(UI.title(title.to_upper(), 13))
-	var list := VBoxContainer.new()
-	list.add_theme_constant_override("separation", 2)
-	if options.size() > 14:
+	var list := UI.button_list(2)
+	if UI.touch() and not two:
+		(list as GridContainer).columns = 1
+	if options.size() > 14 and not two:
 		var sc := ScrollContainer.new()
 		sc.custom_minimum_size = Vector2(340, 270)
 		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -984,13 +1085,15 @@ func show_choice(title: String, options: Array, cb: Callable) -> void:
 		var idx := i
 		var b := UI.button(str(options[i]), func(): _on_choice_pressed(idx))
 		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.add_theme_font_size_override("font_size", 10)
+		b.add_theme_font_size_override("font_size", 11 if UI.touch() else 10)
+		b.clip_text = two
 		list.add_child(b)
 		choice_buttons.append(b)
 	var help := _choice_help(title, options)
 	if help != "":
 		v.add_child(UI.label(help, 8, UI.CYAN, HORIZONTAL_ALIGNMENT_CENTER))
-	v.add_child(UI.label(UI.nav_hint().split("    ")[0], 8, UI.DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	if not UI.touch():
+		v.add_child(UI.label(UI.nav_hint().split("    ")[0], 8, UI.DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	if choice_buttons.size() > 0:
 		UI.defer_focus(choice_buttons[0])
 
@@ -1036,7 +1139,7 @@ func show_innings_break(innings: Array, cb: Callable) -> void:
 	_dim(0.6)
 	var inn0 = innings[0]
 	var v := VBoxContainer.new()
-	v.position = Vector2(100, 4)
+	UI.place(v, 100, 0 if UI.touch() else 4)
 	v.custom_minimum_size = Vector2(440, 0)
 	v.add_theme_constant_override("separation", 2)
 	overlay.add_child(v)
