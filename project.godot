@@ -19,6 +19,7 @@ Game="*res://scripts/autoload/game.gd"
 Controls="*res://scripts/autoload/controls.gd"
 Sfx="*res://scripts/autoload/sfx.gd"
 Music="*res://scripts/autoload/music.gd"
+Touch="*res://scripts/autoload/touch.gd"
 
 [display]
 

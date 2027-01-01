@@ -22,7 +22,49 @@ static func _k(a: String) -> String:
 	return "[%s]" % Controls.name_of(a)
 
 
+## The pages that name buttons, for a phone or tablet: shorter too, because the text is bigger there.
+const TOUCH_PAGES := [
+	["BATTING: TIMING", "bat", [
+		"Tap a shot button just before the ball reaches you, so the bat and ball meet. It plays the moment you touch it.",
+		"NORMAL goes along the ground. LOFT goes over the field. DEFEND is safest, with hardly any runs.",
+		"The timing bar gives the verdict: PERFECT goes where you aim it, EARLY or LATE is weaker, further out misses.",
+		"Early drags the ball to the leg side. Late steers it to the off side, and edges can be caught.",
+	]],
+	["BATTING: SHOT DIRECTION", "dirs", [
+		"Hold a direction with your left thumb while you swing. The stick appears wherever your thumb lands.",
+		"UP is straight back past the bowler, DOWN glances it behind the wicket, LEFT and RIGHT are the sides of the screen.",
+		"The yellow line on the radar shows your aim. Look for a gap.",
+		"LOFT a full, short or wide ball for four or six. Mistime it and it balloons up for a catch.",
+	]],
+	["RUNNING BETWEEN THE WICKETS", "run", [
+		"Tap RUN after the shot, and again at the far end to try another.",
+		"You can call early, once the bowler lets go: they set off as soon as you hit it. NO! cancels the call.",
+		"Tap STOP to send your partner back if the throw is coming.",
+		"Prefer not to call runs? Turn on Automatic running in Settings.",
+	]],
+	["BOWLING", "bowl", [
+		"Move the target with your left thumb: left and right set the line, up and down the length.",
+		"< and > pick the delivery. The orange line shows which way it moves. Mix them up.",
+		"OVER / ROUND changes which side of the wicket you bowl from. FIELD sets catchers in or riders out.",
+		"Tap BOWL to run in, then STOP on the white line before the bowler lets go. Red is wild: wides and no-balls.",
+	]],
+	["FIELDING & MATCH", "field", [
+		"Your fielders chase the ball for you. Tap THROW keeper or THROW bowler to pick the end, early or just after they gather.",
+		"Choose a bowler at the start of each over. Hold >> to speed play up.",
+		"Tap II to pause. The scorecard is there too, and you can simulate an over or an innings.",
+		"Chase the target in the second innings to win!",
+	]],
+]
+
+
 static func pages() -> Array:
+	var all := _key_pages()
+	if UI.touch():
+		return TOUCH_PAGES + all.slice(TOUCH_PAGES.size())
+	return all
+
+
+static func _key_pages() -> Array:
 	return [
 		["BATTING: TIMING", "bat", [
 			"Watch the bowler's hand and the ball's bounce. Swing just before the ball reaches you, so the bat and ball meet.",
@@ -71,7 +113,7 @@ static func pages() -> Array:
 
 func _ready() -> void:
 	add_theme_stylebox_override("panel", UI.bevel())
-	UI.center(self, 440, 300)
+	UI.center(self, 616 if UI.touch() else 440, 330 if UI.touch() else 300)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
 	add_child(v)
@@ -109,8 +151,9 @@ func _ready() -> void:
 	bar.add_child(prev_b)
 	bar.add_child(next_b)
 	bar.add_child(back)
-	v.add_child(UI.label("%s or %s / %s to turn pages" % ["D-pad" if Controls.using_gamepad else "Left / Right",
-		Controls.name_of("prev_option"), Controls.name_of("next_option")], 8, UI.DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	if not UI.touch():
+		v.add_child(UI.label("%s or %s / %s to turn pages" % ["D-pad" if Controls.using_gamepad else "Left / Right",
+			Controls.name_of("prev_option"), Controls.name_of("next_option")], 8, UI.DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	_show()
 	UI.defer_focus(back)
 
@@ -133,7 +176,7 @@ func _show() -> void:
 	for c in body.get_children():
 		c.queue_free()
 	for line in p[2]:
-		body.add_child(UI.para("- " + line, 300, 9))
+		body.add_child(UI.para("- " + line, 470 if UI.touch() else 300, 12 if UI.touch() else 9))
 	prev_b.disabled = page == 0
 	next_b.disabled = page == all.size() - 1
 

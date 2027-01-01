@@ -8,7 +8,7 @@ Everything is made in code: the 3D ground, stands, crowd and low-poly cricketers
 simple meshes, and every sound effect and music track is synthesised in code. There are no
 image, model or audio files to import.
 
-**Play in your browser:** <https://sossa-dok.github.io/Crease-King/> (needs a keyboard or gamepad).
+**Play in your browser:** <https://sossa-dok.github.io/Crease-King/> (keyboard, gamepad, or a phone or tablet held sideways).
 
 All club teams and all player names are invented. The World Cup uses real country names, but
 every player in it is fictional and isn't meant to depict a real cricketer.
@@ -57,6 +57,8 @@ installed). Every push to `main` runs the tests, builds it and publishes it to G
   (`tools/bake_audio.tscn` saves it to `baked/`, which isn't kept in git) and the web version loads that.
 - Settings and the World Cup save are kept in the browser's own storage. Clearing the site's data, or using a
   private window, loses them.
+- On a phone it goes fullscreen and sideways on the first tap. iPhones don't let web pages do that: there, use
+  Share > Add to Home Screen and play from the icon (`web/manifest.webmanifest`).
 - It always starts in a window: browsers only allow fullscreen after a key press or click.
 
 ### First match tips
@@ -119,6 +121,23 @@ full list is also in the game under **Controls**.
 | Menus: move / select / back | Arrows, Enter / J / Space, Esc | D-pad or left stick, A, B |
 | Menus: change a value | Left / Right (Enter cycles round) | D-pad left / right (A cycles round) |
 | Switch page or view (How to play, World Cup hub, result screen) | Z / C | LB / RB |
+
+### Phones and tablets
+
+On a touchscreen the match shows its own controls, and the menus get bigger buttons.
+
+- **Left thumb:** a stick that appears wherever the thumb lands. It aims the shot when you bat and moves the
+  target when you bowl.
+- **Right thumb:** only the buttons that do something at that moment. Batting: NORMAL, LOFT, DEFEND and RUN, then
+  RUN and STOP once the ball is hit. Bowling: BOWL, `<` `>` for the delivery, FIELD and OVER / ROUND, then STOP for
+  the meter. Fielding: THROW keeper and THROW bowler.
+- **Beside the radar:** pause (with the scorecard and simulating in its menu) and `>>`, held to speed up play.
+- Buttons act the moment the finger lands, and tapping the `<` of a menu row steps it back.
+- Held upright, the game waits and asks for the phone to be turned. Switching to another app pauses the match.
+- Text is drawn sharp on a touchscreen even with Retro pixels on; only the 3D keeps the chunky pixels.
+- Connect a keyboard or gamepad and the on-screen controls step aside at the first press.
+
+To try it on a desktop, run `godot --path . -- --touch`, or touch a touchscreen.
 
 Notes:
 
@@ -244,6 +263,7 @@ scripts/autoload/        Singletons
   game.gd                Match setup, innings, settings (user://settings.cfg), scene changes,
                          clean quit, autotest flags and screenshot capture
   controls.gd            Registers keyboard + gamepad input actions, prompt names, aim vector
+  touch.gd               Phones: turn-sideways screen, browser fullscreen, pausing when the player leaves
   sfx.gd                 Synthesised sound effects and the reactive crowd
   music.gd               Synthesised chiptune music (rendered on a worker thread)
 scripts/core/            Rules and data (no nodes)
@@ -263,6 +283,7 @@ scripts/match/           The match scene
   figure.gd              Low-poly cricketers with procedural animation
   field_builder.gd       Sky, ground, pitch, stumps, rope, boards, stands and crowd
   hud.gd, pause_menu.gd  HUD, overlays and the pause menu
+  touch_pad.gd           On-screen stick and buttons for phones and tablets
   visual/                Mesh helpers, ball trail, and dev preview tools
 scripts/ui/              Menus: main menu, setup + toss, result, scorecard, World Cup hub,
                          How to play, Controls, Settings, shared UI kit
@@ -306,6 +327,7 @@ like a first run), `--keep-logs`. To test another Godot version:
 | Bowling variety (add `-- --table` to list every delivery) | `godot --headless --path . res://tools/bowling_test.tscn` | `BOWLING TEST PASSED` |
 | Left-handed batters | `godot --headless --path . res://tools/left_hand_test.tscn` | `LEFT HAND TEST PASSED` |
 | Batting feel (timing, aim, buttons, bat on ball) | `godot --headless --path . res://tools/batting_feel_test.tscn` | `BATTING FEEL TEST PASSED` |
+| Touch controls and phone layouts | `godot --headless --path . res://tools/touch_test.tscn` | `TOUCH TEST PASSED` |
 | Menu / overlay navigation | `godot --headless --path . res://scenes/nav_test.tscn` | `NAV TEST PASS` |
 | Whole match played through real key presses | `godot --headless --fixed-fps 30 --path . res://tools/input_playtest.tscn` (env: `BATFIRST=0/1 OVERS=2 SEED=n SIMCPU=1 AUTORUN=1`) | `PLAYTEST PASS` |
 | Playtest over several setups | `tools/input_playtest.sh` | `input playtest configs failed: 0` |

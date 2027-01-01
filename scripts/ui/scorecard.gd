@@ -31,13 +31,17 @@ static func build(inn, width: float = 440.0) -> PanelContainer:
 		if c0["batted"] or c0["out"] or not inn.finished:
 			rows += 1
 	var vsep := -4 if rows > 17 else -3
+	# A phone gets the biggest text that still leaves room for the buttons under the card.
+	var fs := 8
+	if UI.touch():
+		fs = 10 if rows <= 14 else (9 if rows <= 17 else 8)
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", vsep)
 	v.add_child(grid)
 	for h in ["BATTER", "", "R", "B", "4s", "6s"]:
-		grid.add_child(UI.label(h, 8, UI.CYAN))
+		grid.add_child(UI.label(h, fs, UI.CYAN))
 	var dnb: Array = []
 	for i in inn.bat_cards.size():
 		var c: Dictionary = inn.bat_cards[i]
@@ -56,39 +60,39 @@ static func build(inn, width: float = 440.0) -> PanelContainer:
 		if i == top:
 			col = UI.ACCENT
 		var star := "*" if c["batted"] and not c["out"] else ""
-		var nml := UI.label(c["name"], 8, col)
+		var nml := UI.label(c["name"], fs, col)
 		nml.custom_minimum_size.x = 110
 		grid.add_child(nml)
-		var hl := UI.label(how, 8, UI.DIM)
+		var hl := UI.label(how, fs, UI.DIM)
 		hl.custom_minimum_size.x = 150
 		hl.clip_text = true
 		grid.add_child(hl)
-		grid.add_child(UI.label(str(c["runs"]) + star if c["batted"] else "", 8, col))
-		grid.add_child(UI.label(str(c["balls"]) if c["batted"] else "", 8, UI.DIM))
-		grid.add_child(UI.label(str(c["fours"]) if c["batted"] else "", 8, UI.DIM))
-		grid.add_child(UI.label(str(c["sixes"]) if c["batted"] else "", 8, UI.DIM))
+		grid.add_child(UI.label(str(c["runs"]) + star if c["batted"] else "", fs, col))
+		grid.add_child(UI.label(str(c["balls"]) if c["batted"] else "", fs, UI.DIM))
+		grid.add_child(UI.label(str(c["fours"]) if c["batted"] else "", fs, UI.DIM))
+		grid.add_child(UI.label(str(c["sixes"]) if c["batted"] else "", fs, UI.DIM))
 	if dnb.size() > 0:
 		var dtxt := "Did not bat: " + ", ".join(dnb)
 		# Nine or ten names overflow one line: drop the initials (surnames only) before the ellipsis.
-		if dtxt.length() > int((width - 12.0) / 4.5):
+		if dtxt.length() > int((width - 12.0) / (fs * 0.5625)):
 			var sn: Array = []
 			for d in dnb:
 				var ds := String(d)
 				sn.append(ds.substr(ds.find(" ") + 1) if ds.find(". ") == 1 else ds)
 			dtxt = "Did not bat: " + ", ".join(sn)
-		var dl := UI.label(dtxt, 8, UI.DIM)
+		var dl := UI.label(dtxt, fs, UI.DIM)
 		dl.clip_text = true
 		dl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		dl.custom_minimum_size.x = width - 12
 		v.add_child(dl)
 	var ex: Dictionary = inn.extras
 	v.add_child(UI.label("Extras %d (wd %d, nb %d, b %d, lb %d)    Run rate %.2f" % [inn.extras_total(), ex["wides"],
-		ex["no_balls"], ex["byes"], ex.get("leg_byes", 0), inn.run_rate()], 8, UI.DIM))
+		ex["no_balls"], ex["byes"], ex.get("leg_byes", 0), inn.run_rate()], fs, UI.DIM))
 	if inn.fow.size() > 0:
 		var parts: Array = []
 		for f in inn.fow:
 			parts.append("%d-%d" % [f["wicket"], f["score"]])
-		var fl := UI.label("Fall: " + "  ".join(parts), 8, UI.DIM)
+		var fl := UI.label("Fall: " + "  ".join(parts), fs, UI.DIM)
 		fl.clip_text = true
 		fl.custom_minimum_size.x = width - 12
 		v.add_child(fl)
@@ -99,19 +103,19 @@ static func build(inn, width: float = 440.0) -> PanelContainer:
 	v.add_child(bgrid)
 	var best := best_bowler(inn)
 	for h in ["BOWLER", "O", "M", "R", "W", "ECON"]:
-		bgrid.add_child(UI.label(h, 8, UI.CYAN))
+		bgrid.add_child(UI.label(h, fs, UI.CYAN))
 	for idx in inn.bowl_order:
 		var b: Dictionary = inn.bowl_cards[idx]
 		var bc := UI.ACCENT if idx == best else UI.TEXT
-		var bn := UI.label(b["name"], 8, bc)
+		var bn := UI.label(b["name"], fs, bc)
 		bn.custom_minimum_size.x = 110
 		bgrid.add_child(bn)
-		bgrid.add_child(UI.label(inn.overs_text(b["balls"]), 8))
-		bgrid.add_child(UI.label(str(b["maidens"]), 8, UI.DIM))
-		bgrid.add_child(UI.label(str(b["runs"]), 8))
-		bgrid.add_child(UI.label(str(b["wickets"]), 8, UI.ACCENT if int(b["wickets"]) > 0 else UI.TEXT))
+		bgrid.add_child(UI.label(inn.overs_text(b["balls"]), fs))
+		bgrid.add_child(UI.label(str(b["maidens"]), fs, UI.DIM))
+		bgrid.add_child(UI.label(str(b["runs"]), fs))
+		bgrid.add_child(UI.label(str(b["wickets"]), fs, UI.ACCENT if int(b["wickets"]) > 0 else UI.TEXT))
 		var econ := float(b["runs"]) / maxf(1.0, float(b["balls"])) * 6.0
-		bgrid.add_child(UI.label("%.1f" % econ if int(b["balls"]) > 0 else "-", 8, UI.DIM))
+		bgrid.add_child(UI.label("%.1f" % econ if int(b["balls"]) > 0 else "-", fs, UI.DIM))
 	return root
 
 

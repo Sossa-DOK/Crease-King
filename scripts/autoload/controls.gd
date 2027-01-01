@@ -1,6 +1,6 @@
 extends Node
 ## Registers every gameplay input action at startup (keyboard + gamepad),
-## tracks which device the player used last, and gives readable prompt names.
+## tracks which device (keyboard, gamepad or touch) the player used last, and gives readable prompt names.
 ##
 ## Actions are added at runtime so the project works without editing the
 ## InputMap by hand. You can still add more bindings in Project Settings.
@@ -8,6 +8,10 @@ extends Node
 signal device_changed(is_gamepad: bool)
 
 var using_gamepad := false
+var using_touch := false        # a finger was used last: on-screen controls and bigger menus
+var touch_device := false       # a phone or tablet: starts with the touch layout, before the first tap
+var touch_aim := Vector2.ZERO   # the on-screen stick (scripts/match/touch_pad.gd), same axes as aim_vector()
+var _touched_ms := -100000
 
 # action -> [keys, joypad buttons, [axis, direction] pairs]
 const BINDINGS := {
@@ -30,28 +34,28 @@ const BINDINGS := {
 	"fast_forward": [[KEY_F], [], [[JOY_AXIS_TRIGGER_LEFT, 1.0]]],
 }
 
-# Human-readable names for prompts: action -> [keyboard, gamepad]
+# Human-readable names for prompts: action -> [keyboard, gamepad, touch]
 const PROMPTS := {
-	"aim": ["WASD / Arrows", "Left Stick"],
-	"aim_left": ["A / Left", "Left"],
-	"aim_right": ["D / Right", "Right"],
-	"aim_up": ["W / Up", "Up"],
-	"aim_down": ["S / Down", "Down"],
-	"action_main": ["J / Space", "A"],
-	"action_alt": ["K", "X"],
-	"shot_normal": ["J / Z", "A"],
-	"shot_loft": ["K / X", "X"],
-	"shot_defend": ["L / C", "B"],
-	"run": ["E / R", "Y"],
-	"send_back": ["Q", "B"],
-	"prev_option": ["Z", "LB"],
-	"next_option": ["C", "RB"],
-	"options": ["Z / C", "LB / RB"],
-	"pause": ["Esc", "Start"],
-	"scorecard": ["Tab", "Back"],
-	"fast_forward": ["Hold F", "Hold LT"],
-	"ui_accept": ["Enter", "A"],
-	"ui_cancel": ["Esc", "B"],
+	"aim": ["WASD / Arrows", "Left Stick", "Stick"],
+	"aim_left": ["A / Left", "Left", "Left"],
+	"aim_right": ["D / Right", "Right", "Right"],
+	"aim_up": ["W / Up", "Up", "Up"],
+	"aim_down": ["S / Down", "Down", "Down"],
+	"action_main": ["J / Space", "A", "BOWL"],
+	"action_alt": ["K", "X", "FIELD"],
+	"shot_normal": ["J / Z", "A", "NORMAL"],
+	"shot_loft": ["K / X", "X", "LOFT"],
+	"shot_defend": ["L / C", "B", "DEFEND"],
+	"run": ["E / R", "Y", "RUN"],
+	"send_back": ["Q", "B", "STOP"],
+	"prev_option": ["Z", "LB", "<"],
+	"next_option": ["C", "RB", ">"],
+	"options": ["Z / C", "LB / RB", "< >"],
+	"pause": ["Esc", "Start", "II"],
+	"scorecard": ["Tab", "Back", "Pause"],
+	"fast_forward": ["Hold F", "Hold LT", "Hold >>"],
+	"ui_accept": ["Enter", "A", "Tap"],
+	"ui_cancel": ["Esc", "B", "Back"],
 }
 
 const DEADZONE := 0.35
@@ -59,6 +63,8 @@ const DEADZONE := 0.35
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	touch_device = _is_touch_device()
+	using_touch = touch_device
 	for action in BINDINGS.keys():
 		_register(action, BINDINGS[action])
 	# Let J also confirm menus, and make sure gamepad A/B drive the UI.
@@ -107,21 +113,42 @@ func _add_button(action: String, button: int) -> void:
 
 func _input(event: InputEvent) -> void:
 	var pad := using_gamepad
-	if event is InputEventJoypadButton:
-		pad = true
-	elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.5:
-		pad = true
-	elif event is InputEventKey or event is InputEventMouseButton:
+	var touch := using_touch
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		_touched_ms = Time.get_ticks_msec()
+		touch = true
 		pad = false
-	if pad != using_gamepad:
+	elif event is InputEventJoypadButton or (event is InputEventJoypadMotion and absf(event.axis_value) > 0.5):
+		pad = true
+		touch = false
+	elif event is InputEventKey:
+		pad = false
+		touch = false
+	elif event is InputEventMouseButton:
+		# Taps also arrive as made-up mouse clicks, so that menus work. They're still taps.
+		if event.device == InputEvent.DEVICE_ID_EMULATION or Time.get_ticks_msec() - _touched_ms < 1000:
+			return
+		pad = false
+		touch = false
+	if pad != using_gamepad or touch != using_touch:
 		using_gamepad = pad
+		using_touch = touch
 		device_changed.emit(using_gamepad)
+
+
+## Phones and tablets, not laptops with a touchscreen: those get the touch layout once it's touched.
+## The pointer check is for iPads, whose browser says it's a Mac. --touch tries the layout on a desktop.
+func _is_touch_device() -> bool:
+	if "--touch" in OS.get_cmdline_user_args() or OS.has_feature("mobile"):
+		return true
+	return OS.has_feature("web") and bool(JavaScriptBridge.eval(
+		"navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches", true))
 
 
 ## Name of the control for an action on the device the player is using now.
 func name_of(action: String) -> String:
 	if PROMPTS.has(action):
-		return PROMPTS[action][1 if using_gamepad else 0]
+		return PROMPTS[action][2 if using_touch else (1 if using_gamepad else 0)]
 	return action
 
 
@@ -132,6 +159,8 @@ func prompt(action: String, label: String) -> String:
 
 ## The aim vector: x = -1 screen left .. +1 screen right (a right-hander's leg side), y = +1 up (straight) .. -1 down (behind).
 func aim_vector() -> Vector2:
+	if touch_aim.length() >= DEADZONE:
+		return touch_aim
 	var v := Vector2(
 		Input.get_action_strength("aim_right") - Input.get_action_strength("aim_left"),
 		Input.get_action_strength("aim_up") - Input.get_action_strength("aim_down"))

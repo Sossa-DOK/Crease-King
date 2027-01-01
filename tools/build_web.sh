@@ -17,9 +17,11 @@ mkdir -p build/web
 # The browser build has no worker threads, so its audio is made here instead of at startup.
 "$GODOT_BIN" --headless --path . res://tools/bake_audio.tscn
 "$GODOT_BIN" --headless --path . --export-release Web build/web/index.html
+# For "Add to Home Screen" on a phone: opens full screen, sideways, with the game's icon.
+cp web/manifest.webmanifest icon.svg build/web/
 
 # Godot can report an export problem and still exit 0, so check the files are there.
-for f in index.html index.js index.wasm index.pck; do
+for f in index.html index.js index.wasm index.pck manifest.webmanifest; do
 	[ -s "build/web/$f" ] || { echo "Web export failed: build/web/$f is missing"; exit 1; }
 done
 echo "Web build ready in build/web"

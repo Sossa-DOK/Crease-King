@@ -12,6 +12,7 @@ const HowTo = preload("res://scripts/ui/howto_panel.gd")
 
 var root: Control
 var menu: VBoxContainer
+var btns: Container
 var menu_panel: Control
 var info_lbl: Label
 var sub: Control
@@ -19,7 +20,7 @@ var confirm_box: Control
 var _opened_frame := -1
 var _last_focus: Control
 var _pre_focus: Control      # focus owner before the menu opened (e.g. a HUD choice button)
-var sim_box: VBoxContainer   # "Simulate ..." buttons, rebuilt each time the menu opens
+var sim_box: Container   # "Simulate ..." buttons, rebuilt each time the menu opens
 var quit_btn: Button
 ## Optional: returns [[label, kind, confirm_text], ...] (match.gd sim_options). Unset = no sim buttons.
 var sim_provider: Callable
@@ -49,13 +50,15 @@ func _ready() -> void:
 	menu.add_child(UI.title("PAUSED", 16))
 	info_lbl = UI.label("", 9, UI.DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	menu.add_child(info_lbl)
+	btns = UI.button_list(3)
+	menu.add_child(btns)
 	_btn("Resume", close)
 	_btn("Scorecard", func():
 		close()
 		scorecard_requested.emit())
-	sim_box = VBoxContainer.new()
-	sim_box.add_theme_constant_override("separation", 3)
-	menu.add_child(sim_box)
+	sim_box = UI.button_list(3)
+	# One column: between Scorecard and How to play. Two columns (touch): a block of its own underneath.
+	(menu if UI.touch() else btns).add_child(sim_box)
 	_btn("How to play", func(): _open_sub(HowTo.new(_close_sub)))
 	_btn("Controls", func(): _open_sub(ControlsPanel.new(_close_sub)))
 	_btn("Settings", func(): _open_sub(SettingsPanel.new(_close_sub)))
@@ -70,7 +73,7 @@ func _ready() -> void:
 
 ## World Cup fixtures aren't forfeited by quitting: the match stays unplayed in the hub.
 func _quit_label() -> String:
-	return "Quit to main menu (match stays unplayed)" if Game.is_world_cup_match() else "Quit to main menu"
+	return "Quit to main menu (match stays unplayed)" if Game.is_world_cup_match() and not UI.touch() else "Quit to main menu"
 
 
 func _quit_question() -> String:
@@ -100,17 +103,20 @@ func _rebuild_sim_buttons() -> void:
 	var w := 190.0 if opts.is_empty() else 214.0
 	if Game.is_world_cup_match():
 		w = 250.0
+	if UI.touch():
+		UI.center(menu_panel, 460, 210.0 + ceilf(opts.size() / 2.0) * 40.0)
+		return
 	UI.center(menu_panel, w, 236.0 + opts.size() * 25.0)
 
 
 func _btn(text: String, cb: Callable) -> Button:
 	var b := UI.button(text, cb)
-	menu.add_child(b)
+	btns.add_child(b)
 	return b
 
 
 func _first_button() -> Button:
-	for c in menu.get_children():
+	for c in btns.get_children():
 		if c is Button:
 			return c
 	return null

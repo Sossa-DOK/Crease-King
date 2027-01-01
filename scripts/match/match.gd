@@ -163,6 +163,8 @@ func _ready() -> void:
 	pause_menu.quit_requested.connect(func(): Game.goto("main_menu"))
 	pause_menu.scorecard_requested.connect(func(): hud.toggle_scorecard(Game.innings, Game.current))
 	pause_menu.sim_provider = sim_options
+	hud.touch_pad.game = self
+	Touch.interrupted.connect(_pause)
 	pause_menu.sim_requested.connect(request_sim)
 	umpire = Figure.new()
 	add_child(umpire)
@@ -417,10 +419,15 @@ func _process(delta: float) -> void:
 ## Pause is event-driven (not polled in _process): the Esc/Start press that closes the pause menu is
 ## marked handled there, so it can't re-open the menu on the frame the tree un-pauses.
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("pause") and not event.is_echo() and state != S.MATCH_OVER \
-			and not get_tree().paused and pause_menu != null:
-		pause_menu.open()
+	if event.is_action_pressed("pause") and not event.is_echo() and _pause():
 		get_viewport().set_input_as_handled()
+
+
+func _pause() -> bool:
+	if state == S.MATCH_OVER or get_tree().paused or pause_menu == null:
+		return false
+	pause_menu.open()
+	return true
 
 
 func _striker_name() -> String:

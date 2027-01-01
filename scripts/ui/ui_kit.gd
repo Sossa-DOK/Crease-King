@@ -16,6 +16,34 @@ const FOCUS_BG := Color(0.98, 0.74, 0.14)
 const FOCUS_TEXT := Color(0.10, 0.05, 0.0)
 
 
+## Rows a finger can hit: menus are laid out with fewer, taller buttons on a phone or tablet.
+static func touch() -> bool:
+	return Controls.using_touch
+
+
+## A menu's list of buttons: one column, or two when they have to be finger-sized.
+static func button_list(sep: int = 3) -> Container:
+	if not touch():
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", sep)
+		return v
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 6)
+	g.add_theme_constant_override("v_separation", 5)
+	return g
+
+
+## Puts c at (x, y) of the 640-wide layout, kept in the middle of wider screens.
+static func place(c: Control, x: float, y: float) -> void:
+	c.anchor_left = 0.5
+	c.anchor_right = 0.5
+	c.offset_left = x - 320.0
+	c.offset_right = x - 320.0
+	c.offset_top = y
+	c.offset_bottom = y
+
+
 static func style(bg: Color = BG, edge: Color = EDGE, border: int = 1) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = bg
@@ -77,6 +105,8 @@ static func title(text: String, size: int = 20, color: Color = ACCENT) -> Label:
 static func button(text: String, cb: Callable, sound: String = "select") -> Button:
 	var b := Button.new()
 	b.text = text
+	if touch():
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.pressed.connect(func():
 		if sound != "":
 			Sfx.play(sound)
@@ -129,8 +159,8 @@ static func menu_theme() -> Theme:
 	for s in [normal, focus, hover, disabled]:
 		s.content_margin_left = 8
 		s.content_margin_right = 8
-		s.content_margin_top = 3
-		s.content_margin_bottom = 3
+		s.content_margin_top = 7 if touch() else 3
+		s.content_margin_bottom = 7 if touch() else 3
 	for cls in ["Button", "OptionButton"]:
 		t.set_stylebox("normal", cls, normal)
 		t.set_stylebox("focus", cls, focus)
@@ -145,7 +175,7 @@ static func menu_theme() -> Theme:
 		t.set_color("font_hover_pressed_color", cls, FOCUS_TEXT)
 		t.set_color("font_disabled_color", cls, Color(0.4, 0.4, 0.5))
 		t.set_color("font_outline_color", cls, Color(0, 0, 0, 0.0))
-		t.set_font_size("font_size", cls, 11)
+		t.set_font_size("font_size", cls, 13 if touch() else 11)
 	t.set_color("font_color", "Label", TEXT)
 	t.set_color("font_outline_color", "Label", Color(0, 0, 0, 0.9))
 	t.set_constant("outline_size", "Label", 2)
@@ -202,6 +232,8 @@ static func _find_focusable(n: Node) -> Control:
 
 ## Footer hint like "[Enter] Select   [Esc] Back" using the active device names.
 static func nav_hint(extra: String = "") -> String:
+	if touch():
+		return ""        # you just tap things
 	var s := "%s Select    %s Back" % [_k("ui_accept"), _k("ui_cancel")]
 	if extra != "":
 		s = extra + "    " + s
@@ -252,6 +284,9 @@ static func value_button(text: String, font_size: int = 10) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if touch():
+		font_size += 1
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_font_size_override("font_size", font_size)
 	var v := label("", font_size, CYAN, HORIZONTAL_ALIGNMENT_RIGHT)
 	v.anchor_left = 0.35
@@ -261,6 +296,8 @@ static func value_button(text: String, font_size: int = 10) -> Button:
 	v.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	b.add_child(v)
 	b.set_meta("val_lbl", v)
+	b.gui_input.connect(func(ev: InputEvent):
+		b.set_meta("tap_x", ev.position.x if ev is InputEventMouseButton else NAN))
 	b.focus_entered.connect(func():
 		v.add_theme_color_override("font_color", FOCUS_TEXT)
 		v.add_theme_constant_override("outline_size", 0))
@@ -271,6 +308,15 @@ static func value_button(text: String, font_size: int = 10) -> Button:
 		if b.is_inside_tree():
 			b.grab_focus())
 	return b
+
+
+## Which way a press on a value row changes it: back for a tap or click on its "<", otherwise forward.
+static func tap_dir(b: Button) -> int:
+	var x: float = b.get_meta("tap_x", NAN)
+	var v: Label = b.get_meta("val_lbl")
+	var w := v.get_theme_font("font").get_string_size(v.text, HORIZONTAL_ALIGNMENT_LEFT, -1, v.get_theme_font_size("font_size")).x
+	var start := v.position.x + v.size.x - w
+	return -1 if not is_nan(x) and x > start - 12.0 and x < start + 16.0 else 1
 
 
 static func set_value(b: Button, text: String) -> void:
